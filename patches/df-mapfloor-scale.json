@@ -1,0 +1,21 @@
+{
+ "format": 2,
+ "id": "df-mapfloor-scale",
+ "name": "無限副本手冊：副本小地圖底下的樓層按鈕對齊地圖左下角（不再跑到右邊外面）",
+ "file": "Interface\\AddOns\\DungeonsForever\\Core\\MapWindow.lua",
+ "marker": "[修正 df-mapfloor-scale v1]",
+ "made": "2026-11-28",
+ "forVersion": "DungeonsForever 2.1.138～2.1.139",
+ "why": "副本小地圖縮成 76%（MINI_SCALE_BASE 0.76），底下樓層按鈕那排設成跟主視窗一樣大（floorBar:SetScale(tgt / me)）；floorBar 的 OnUpdate 把第一顆按鈕的 GetLeft() 對齊地圖的 GetLeft()，兩個是不同縮放的座標，直接相減 → 按鈕停在「地圖離螢幕左邊的距離 × 1/0.76」的地方，地圖越靠右偏越多（11/28 他截圖：奧達曼小地圖的按鈕跑到地圖右邊外面）。",
+ "note": "補丁裡不放原作者的程式碼：位置用那一行的 SHA-256 認，只在後面加我們的一行（先換成螢幕上的位置再算要移多少）。作者改了那一行就整個不補、檔案不動。",
+ "edits": [
+  {
+   "kind": "insertAfter",
+   "lines": [
+    "604d7e7841460ad5491d92d0764a2dd5963b2901d538a0e736f88ec1187a3365"
+   ],
+   "text": "        do local se, be = mview:GetEffectiveScale(), b:GetEffectiveScale(); if se and be and be > 0 then d = (ml * se - bl * be) / be end end   -- [修正 df-mapfloor-scale v1] 地圖和按鈕那排縮放不同（76%／100%），先換成螢幕上的位置再比，按鈕才會對齊地圖左下角\n",
+   "why": "算要移多少之前，先把兩邊的座標換成螢幕上的位置"
+  }
+ ]
+}

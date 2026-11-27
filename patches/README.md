@@ -26,3 +26,4 @@
 | ofa-map-taint-dungeonmap | OneForAll（UI/DungeonMap.lua） | 地城地圖視窗的「世界地圖」按鈕、副本裡 M 被 OneForAll 接走但那裡沒有地城地圖時，原本用插件程式開世界地圖（同上）。改成提示「請按 L 打開世界地圖」。 |
 | polestar-zhtw-plus-texts | Polestar 中文包（Polestar_zhTW\Texts.lua） | 不是修錯，是接線：在中文包把指南句子交給 Polestar 那一行之前，加一行讓「Polestar 中文補充」（`!PolestarPlus_zhTW`）先補上作者還沒翻的句子（作者有翻的不動）。沒裝中文補充的話這一行什麼都不做。Polestar 出新版蓋掉就再補一次。 |
 | polestar-zhtw-plus-ui | Polestar 中文包（Polestar_zhTW\Interface.lua） | 同上，介面文字：在 `local L = ns.L` 之後加一行，讓中文補充先放進作者沒翻的介面字（作者後面有翻的會蓋過去，作者優先）。 |
+| df-mapfloor-scale | 無限副本手冊（Core/MapWindow.lua） | 進副本跳出的小地圖底下那排樓層按鈕（例：奧達曼「守衛者大廳／卡茲格羅斯的王座／奧達曼副本外地圖」）跑到地圖右邊外面。原因：小地圖縮成 76%、按鈕那排跟主視窗一樣 100%，作者對齊時直接拿兩個不同縮放的座標相減，按鈕停在「地圖離螢幕左邊的距離 × 1.32」的地方（地圖越靠右偏越多）。補丁在後面加一行：先換成螢幕上的位置再算要移多少。2.1.88（11/12）起有，2.1.139 還沒修。 |

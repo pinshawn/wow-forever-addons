@@ -82,6 +82,12 @@
       "name": "Polestar 中文包：介面文字接上「Polestar 中文補充」補的字（加一行）",
       "url": "https://raw.githubusercontent.com/pinshawn/wow-forever-addons/main/patches/polestar-zhtw-plus-ui.json",
       "sha256": "28d33a1646272f321275f14f2aad5da46d6bb219c23fc79855c167e9b46d737e"
+    },
+    {
+      "id": "df-mapfloor-scale",
+      "name": "無限副本手冊：副本小地圖底下的樓層按鈕對齊地圖左下角（不再跑到右邊外面）",
+      "url": "https://raw.githubusercontent.com/pinshawn/wow-forever-addons/main/patches/df-mapfloor-scale.json",
+      "sha256": "9c11738dc1c3e7718aaf5d278123a50ae9fc647ce90f0d21258ab84230f8baf7"
     }
   ],
   "addons": [
