@@ -297,13 +297,16 @@
       "autoInstall": true
     },
     {
-      "name": "拍賣場掃描（配無限副本手冊；每次開拍賣場掃一次，滑鼠提示顯示拍賣價）",
+      "name": "拍賣場掃描（滑鼠提示顯示拍賣價；無限副本手冊按「掃描行情」時順便讀，自己不去要清單）",
       "type": "github-branch",
       "repo": "pinshawn/wow-forever-addons",
       "branch": "main",
       "toc": "ForeverAHScan/ForeverAHScan.toc",
       "folders": [
         "ForeverAHScan"
+      ],
+      "needs": [
+        "DungeonsForeverProf"
       ],
       "autoInstall": true
     },
