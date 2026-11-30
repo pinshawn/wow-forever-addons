@@ -1,4 +1,4 @@
--- 無限副本手冊 補強 0.3.0（ForeverDFFix）
+-- 無限副本手冊 補強 0.3.1（ForeverDFFix）
 -- 手冊（DungeonsForever 專業模組）算不出升級路線、一步都沒排出來時，
 -- 畫面只寫「資料或價格不完整」，真正的原因清單只在「有步驟」時才顯示，所以永遠看不到。
 -- 這個插件只「讀」手冊算完的結果（DF_NS.ProfModule.autoSnapshot 那一份），
@@ -618,9 +618,12 @@ local function cappedMarket(market, caps)
     return m2
 end
 
+-- 0.3.1：背景試算（換個設定再算一次）時為 true：算路線那層照算，但不在聊天框說、不改「還差哪些材料」
+local inBg = false
+
 local fixNote = { last = 0 }
 local function noteFix(entry, quiet)
-    if not DB then return end
+    if not DB or inBg then return end
     DB.fixLog = DB.fixLog or {}
     table.insert(DB.fixLog, 1, entry)
     while #DB.fixLog > 20 do table.remove(DB.fixLog) end
@@ -642,7 +645,7 @@ end
 
 local rawNote = { last = 0 }
 local function noteRaw(entry, quiet)
-    if not DB then return end
+    if not DB or inBg then return end
     DB.rawLog = DB.rawLog or {}
     table.insert(DB.rawLog, 1, entry)
     while #DB.rawLog > 20 do table.remove(DB.rawLog) end
@@ -661,6 +664,7 @@ end
 
 local extNote = { last = 0 }
 local function noteExt(entry)
+    if inBg then return end
     local now = (GetTime and GetTime()) or 0
     if now - extNote.last < 10 then return end   -- 同一次計算只說一次
     extNote.last = now
@@ -880,11 +884,228 @@ local function combine(segs, s, t)
 end
 
 local function noteShort(info)
+    if inBg then return end
     shortInfo[info.prof or "?"] = info
     if not DB then return end
     DB.shortLog = DB.shortLog or {}
     table.insert(DB.shortLog, 1, info)
     while #DB.shortLog > 10 do table.remove(DB.shortLog) end
+end
+
+
+-- ── 0.3.1：背景試算（只提醒，不改你的設定）──
+-- 手冊算完以後，補強在背景用「換一個手冊設定」的條件再算一次（手冊同一套算路線的程式），比較好才在聊天框說：
+--  1. 聯合升級另一主專業（手冊設定，預設關）：你另一個主專業能做的材料（例：採礦把礦熔成錠）也算進來。
+--     有學另一個能做東西的主專業、這個設定是關的時候試；排得比較遠、或照你選的算法便宜 3% 以上（且至少 1 金）才說。
+--  2. 排除的那幾類（只在排不到目標時試）：掉落綁定圖紙、任務配方、限量商人、通貨兌換、營地製造台、副本裡的商人和訓練師。
+--     全部打開算一次，排得比較遠才說，並列出這條路線要先拿到哪些圖紙、要打開哪幾個設定。
+-- 手冊的設定一個都不改；背景每個畫面只算一點點（BG_SLICE_MS），你一按「開始計算」就把背景那份丟掉。
+local BG_SLICE_MS = 4
+local BG_MAX_SEC = 180
+local mainOpts = {}               -- 專業 → 手冊這次算路線用的選項（複製一份）
+local altSeen = {}                -- 已經試算過的那份結果
+local bgState = nil               -- { slug, base, tasks, i, job, started }
+local CRAFT_PARTNER = { alchemy = true, blacksmithing = true, enchanting = true, engineering = true,
+    leatherworking = true, tailoring = true, mining = true }
+local PROF_ZH = { alchemy = "煉金", blacksmithing = "鍛造", enchanting = "附魔", engineering = "工程",
+    leatherworking = "製皮", tailoring = "裁縫", mining = "採礦", cooking = "烹飪", ["first-aid"] = "急救" }
+local EXCL_MODS = {
+    allowDropFormulas = true, allowLimitedFormulas = true, allowCurrencyFormulas = true,
+    excludeQuestRecipes = false, excludeQuestTrainers = false, excludeQuestVendors = false,
+    excludeInstanceVendors = false, excludeInstanceTrainers = false,
+    excludeT2CampStations = false, excludeT3CampStations = false,
+}
+local EXCL_DEFAULT = {
+    allowDropFormulas = false, allowLimitedFormulas = false, allowCurrencyFormulas = false,
+    excludeQuestRecipes = true, excludeQuestTrainers = true, excludeQuestVendors = true,
+    excludeInstanceVendors = true, excludeInstanceTrainers = true,
+    excludeT2CampStations = true, excludeT3CampStations = true,
+}
+
+local function shallowCopy(t)
+    local o = {}
+    for k, v in pairs(t) do o[k] = v end
+    return o
+end
+
+local function money(c)
+    c = tonumber(c) or 0
+    local neg = c < 0
+    c = math.floor(math.abs(c) + 0.5)
+    local g, sv = math.floor(c / 10000), math.floor((c % 10000) / 100)
+    local txt = (g > 0 and (g .. " 金" .. (sv > 0 and (" " .. sv .. " 銀") or "")) or (sv .. " 銀"))
+    return (neg and "－" or "") .. txt
+end
+
+local function finalResult(r)
+    return type(r) == "table" and r.status ~= "searching" and not r.inFlight and not r.finalizing and not r.restoring
+end
+
+local function objectiveOf(r)
+    if type(r) ~= "table" then return nil end
+    if r.scheme == "net" then return tonumber(r.netTotal) end
+    return tonumber(r.total)
+end
+
+local function reachOf(r)
+    if type(r) ~= "table" then return 0 end
+    if type(r.steps) ~= "table" or #r.steps == 0 then return tonumber(r.start) or 0 end
+    return tonumber(r.plannedTo) or tonumber(r.start) or 0
+end
+
+local function noteAlt(entry)
+    if not DB then return end
+    DB.altLog = DB.altLog or {}
+    table.insert(DB.altLog, 1, entry)
+    while #DB.altLog > 20 do table.remove(DB.altLog) end
+end
+
+local function reportSecondary(task, base, r, slug)
+    local b, n = reachOf(base), reachOf(r)
+    local tg = tonumber(base.target) or 0
+    local who = PROF_ZH[task.other] or task.other
+    -- 另一個專業做了哪些材料
+    local made, seen = {}, {}
+    for _, st in ipairs(type(r.steps) == "table" and r.steps or {}) do
+        if type(st) == "table" and st.profession and st.profession ~= slug and tonumber(st.item) and not seen[st.item] then
+            seen[st.item] = true
+            made[#made + 1] = itemName(st.item) or ("#" .. st.item)
+            if #made >= 5 then break end
+        end
+    end
+    local madeTxt = #made > 0 and ("（用" .. who .. "做：" .. table.concat(made, "、") .. "）") or ""
+    if n > b then
+        say(string.format("補強試算：在手冊設定打開「聯合升級另一主專業」%s，可以排到 %d 級（現在 %d）。設定沒有幫你改，要不要開你決定。", madeTxt, n, b))
+        return true
+    end
+    if n >= b and n > 0 then
+        local o0, o1 = objectiveOf(base), objectiveOf(r)
+        if o0 and o1 and o0 - o1 >= 10000 and o0 - o1 >= math.abs(o0) * 0.03 then
+            local label = base.scheme == "net" and "淨花費（賣掉做出來的東西以後）" or "總花費"
+            say(string.format("補強試算：在手冊設定打開「聯合升級另一主專業」%s，同樣升到 %d 級，%s從 %s 變 %s（省 %s）。設定沒有幫你改，要不要開你決定。",
+                madeTxt, n, label, money(o0), money(o1), money(o0 - o1)))
+            if base.scheme == "net" and tonumber(r.total) and tonumber(base.total) and tonumber(r.total) > tonumber(base.total) then
+                say(string.format("  注意：先要拿出來的錢會變多（%s → %s），省的是賣掉做出來的東西以後。", money(base.total), money(r.total)))
+            end
+            return true
+        end
+    end
+    return false
+end
+
+local ACQ_SETTING = {
+    drop = "允許掉落拾取綁定圖紙", quest = "允許任務配方與任務NPC", currency = "允許通貨兌換圖紙",
+}
+local function reportExcluded(task, base, r, slug)
+    local b, n = reachOf(base), reachOf(r)
+    if n <= b then return false end
+    local needSet, needSetList, items = {}, {}, {}
+    local function addSet(name) if name and not needSet[name] then needSet[name] = true; needSetList[#needSetList + 1] = "「" .. name .. "」" end end
+    for _, f in ipairs(type(r.formulas) == "table" and r.formulas or {}) do
+        if type(f) == "table" then
+            local kind
+            if f.sourceType == "acquire" then kind = f.acquisitionKind end
+            if kind and ACQ_SETTING[kind] then
+                addSet(ACQ_SETTING[kind])
+                local how = kind == "drop" and "打怪／寶箱掉落" or kind == "quest" and "任務" or "通貨兌換"
+                if #items < 6 then items[#items + 1] = (itemName(f.id) or ("#" .. tostring(f.id))) .. "（" .. how .. "）" end
+            elseif f.sourceType == "vendor" and f.limited then
+                addSet("允許限量商人圖紙")
+                if #items < 6 then items[#items + 1] = (itemName(f.id) or ("#" .. tostring(f.id))) .. "（限量商人）" end
+            end
+        end
+    end
+    local E = _G.DF_NS and _G.DF_NS.ProfEconomy
+    for _, st in ipairs(type(r.steps) == "table" and r.steps or {}) do
+        if type(st) == "table" and st.stationKey and E and type(E.StationCategory) == "function" then
+            local ok, cat = pcall(E.StationCategory, st.stationKey, slug)
+            if ok and cat == "t2_camp" then addSet("允許 T2 營地製造台")
+            elseif ok and cat == "t3_camp" then addSet("允許 T3 營地製造台") end
+        end
+    end
+    if #needSetList == 0 then needSetList[1] = "（排除的那幾類全部打開）" end
+    say(string.format("補強試算：在手冊設定打開 %s，可以排到 %d 級（現在 %d）。%s設定沒有幫你改，要不要開你決定。",
+        table.concat(needSetList, "、"), n, b, #items > 0 and ("要先拿到：" .. table.concat(items, "、") .. "。") or ""))
+    return true
+end
+
+local function bgFinishTask()
+    local st = bgState
+    if not st then return end
+    local task = st.tasks[st.i]
+    local r = st.job and st.job.result
+    local said = false
+    if type(r) == "table" and finalResult(r) then
+        local ok, v
+        if task.kind == "secondary" then ok, v = pcall(reportSecondary, task, st.base, r, st.slug)
+        else ok, v = pcall(reportExcluded, task, st.base, r, st.slug) end
+        said = ok and v or false
+        pcall(noteAlt, { t = now(), slug = st.slug, kind = task.kind, other = task.other, baseReach = reachOf(st.base), reach = reachOf(r),
+            baseObj = objectiveOf(st.base), obj = objectiveOf(r), said = said })
+    end
+    st.job = nil
+    st.i = st.i + 1
+end
+
+local bgFrame
+local function bgStep()
+    local st = bgState
+    if not st then if bgFrame then bgFrame:Hide() end return end
+    local S = _G.DF_NS and _G.DF_NS.ProfRouteSolver
+    if not S or (GetTime and (GetTime() - st.started) > BG_MAX_SEC) then bgState = nil return end
+    if not st.job then
+        local task = st.tasks[st.i]
+        if not task then bgState = nil return end
+        local ok, job = pcall(st.newJob, st.slug, task.opts)
+        if not ok or type(job) ~= "table" then st.i = st.i + 1 return end
+        st.job = job
+        return
+    end
+    inBg = true
+    local ok, done = pcall(S.Run, st.job, BG_SLICE_MS)
+    inBg = false
+    if not ok then st.job = nil; st.i = st.i + 1 return end
+    if done or st.job.finished then bgFinishTask() end
+end
+
+local function startAlternatives(slug, base, newJob)
+    if DB and (DB.fixOff or DB.altOff) then return end
+    local m = mainOpts[slug]
+    if not m or type(m.opts) ~= "table" then return end
+    local opts = m.opts
+    if opts.snapshot or opts.scheme == "fixed" or opts.scheme == "fishing" then return end
+    local tasks = {}
+    -- 1. 聯合升級另一主專業
+    if not opts.allowSecondaryLeveling then
+        local E = _G.DF_NS and _G.DF_NS.ProfEconomy
+        local okP, profs = pcall(function() return E and E.Professions and E.Professions() or {} end)
+        local other
+        for s2, v in pairs(okP and type(profs) == "table" and profs or {}) do
+            if s2 ~= slug and CRAFT_PARTNER[s2] and type(v) == "table" and not v.unlearned and (tonumber(v.cur) or 0) > 0 then other = s2 end
+        end
+        if other then
+            local o2 = shallowCopy(opts)
+            o2.allowSecondaryLeveling = true
+            tasks[#tasks + 1] = { kind = "secondary", other = other, opts = o2 }
+        end
+    end
+    -- 2. 排除的那幾類（只在排不到目標時）
+    if reachOf(base) < (tonumber(base.target) or 0) then
+        local o2, changed = shallowCopy(opts), false
+        for k, v in pairs(EXCL_MODS) do
+            local cur = opts[k]
+            if cur == nil then cur = EXCL_DEFAULT[k] end
+            if cur ~= v then o2[k] = v; changed = true end
+        end
+        if changed then tasks[#tasks + 1] = { kind = "excluded", opts = o2 } end
+    end
+    if #tasks == 0 then return end
+    bgState = { slug = slug, base = base, tasks = tasks, i = 1, started = (GetTime and GetTime()) or 0, newJob = newJob }
+    if not bgFrame then
+        bgFrame = CreateFrame("Frame")
+        bgFrame:SetScript("OnUpdate", function() bgStep() end)
+    end
+    bgFrame:Show()
 end
 
 local hookedOC = false
@@ -903,7 +1124,22 @@ local function hookOptimizer()
                 local cur = tonumber(opts.cpuLimitMs) or 8000
                 if cur < CPU_LIMIT_MS then opts.cpuLimitMs = CPU_LIMIT_MS end
             end
+            if type(slug) == "string" and type(opts) == "table" then
+                mainOpts[slug] = { opts = shallowCopy(opts), at = (GetTime and GetTime()) or 0 }
+            end
+            bgState = nil   -- 你一按「開始計算」，背景試算那份就不要了
             return origNew(slug, opts, ...)
+        end
+        -- 手冊算完（結果不是「計算中」）→ 背景試算（只提醒）
+        local RA = _G.DF_NS and _G.DF_NS.ProfRouteAuto
+        if RA and type(RA.OnPlanChanged) == "function" then
+            RA.OnPlanChanged(function(slug, result)
+                if inBg or type(slug) ~= "string" or not finalResult(result) or not mainOpts[slug] then return end
+                local key = tostring(result.planID) .. "|" .. tostring(result.cacheSignature) .. "|" .. tostring(result.plannedTo) .. "|" .. tostring(result.status)
+                if altSeen[key] then return end
+                altSeen[key] = true
+                pcall(startAlternatives, slug, result, origNew)
+            end)
         end
     end
 
@@ -1182,7 +1418,7 @@ local function hookOptimizer()
                 -- 接起來的整條照手冊的買法對原本的拍賣行再對一次（不夠就不用）
                 local okSh, short = pcall(shortages, problem, market, player, sol)
                 if not okSh or short then return nil end
-                if cur >= nT then shortInfo[prof] = nil end
+                if cur >= nT and not inBg then shortInfo[prof] = nil end
                 return sol
             end
             local ext = extend()
@@ -1195,7 +1431,7 @@ local function hookOptimizer()
                 broken = false
                 extMiss[ek] = nil
                 pcall(noteExt, { s = s, target = t, reached = reachedOf(ext, s), segs = ext.foreverStitched })
-                if DB then
+                if DB and not inBg then
                     DB.extLog = DB.extLog or {}
                     table.insert(DB.extLog, 1, { t = (time and time()) or 0, prof = prof, s = s, target = t,
                         reached = reachedOf(ext, s), segs = ext.foreverStitched })
@@ -1207,7 +1443,7 @@ local function hookOptimizer()
             end
         else
             noteFirst(false)
-            if nT and reach >= nT then shortInfo[prof] = nil end
+            if nT and reach >= nT and not inBg then shortInfo[prof] = nil end
         end
 
         if broken then
@@ -1226,12 +1462,21 @@ local function hookOptimizer()
 end
 
 ForeverDFFixInternal = { shortages = shortages, cappedMarket = cappedMarket, integerDemand = integerDemand, intermediateRaws = intermediateRaws,
-    consumedMarket = consumedMarket, combine = combine, shortInfo = shortInfo }
+    consumedMarket = consumedMarket, combine = combine, shortInfo = shortInfo,
+    bgActive = function() return bgState ~= nil end }
 
 SLASH_FOREVERDFFIX1 = "/手冊原因"
 SLASH_FOREVERDFFIX2 = "/dffix"
 SlashCmdList.FOREVERDFFIX = function(msg)
     msg = type(msg) == "string" and msg:gsub("^%s+", ""):gsub("%s+$", "") or ""
+    if msg == "試算" or msg == "alt" then
+        if DB then
+            DB.altOff = not DB.altOff or nil
+            say(DB.altOff and "背景試算關掉了（算完不再試「聯合升級」「排除的打開」）。再打一次 /手冊原因 試算 打開。"
+                or "背景試算打開了：算完會在背景試「聯合升級另一主專業」和（排不到目標時）「排除的配方打開」，比較好才說。")
+        end
+        return
+    end
     if msg == "錄" or msg == "capture" then
         if DB then
             DB.captureOn = not DB.captureOn or nil
