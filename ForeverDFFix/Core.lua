@@ -1,4 +1,4 @@
--- 無限副本手冊 補強 0.2.2（ForeverDFFix）
+-- 無限副本手冊 補強 0.3.0（ForeverDFFix）
 -- 手冊（DungeonsForever 專業模組）算不出升級路線、一步都沒排出來時，
 -- 畫面只寫「資料或價格不完整」，真正的原因清單只在「有步驟」時才顯示，所以永遠看不到。
 -- 這個插件只「讀」手冊算完的結果（DF_NS.ProfModule.autoSnapshot 那一份），
@@ -288,6 +288,57 @@ local function curSlug(PD)
     return PD and (PD.autoSnapshotSlug or PD.cur) or nil
 end
 
+-- ── 0.3：排不到目標時「還差哪些材料」（算路線那邊記下來，這裡寫在狀態那行和聊天框）──
+local shortInfo = {}             -- 專業 → 上一次「排不到目標、還差哪些材料」
+-- 礦（還差錠的時候說：拍賣行有礦、有採礦的話可以自己熔）
+local ORE_OF = {
+    [2840] = 2770, [3576] = 2771, [2842] = 2775, [3575] = 2772, [3577] = 2776,
+    [3860] = 3858, [6037] = 7911, [12359] = 10620, [11371] = 11370,
+}
+local function partialOf(plan, PD)
+    if type(plan) ~= "table" or plan.status == "searching" or plan.restoring then return nil end
+    local slug = plan.slug or (PD and PD.autoSnapshotSlug)
+    local info = slug and shortInfo[slug]
+    if not info then return nil end
+    local to, tg = tonumber(plan.plannedTo) or tonumber(plan.start) or 0, tonumber(plan.target) or 0
+    if to >= tg then return nil end
+    if info.t ~= tg or math.abs((info.reached or 0) - to) > 2 then return nil end
+    return info, slug
+end
+local function shortList(info, maxItems)
+    local parts = {}
+    for i, it in ipairs(info.items or {}) do
+        if i > (maxItems or 3) then parts[#parts + 1] = "等 " .. #info.items .. " 樣"; break end
+        parts[#parts + 1] = string.format("%s 還差 %d 個", itemName(it.id) or ("#" .. it.id), it.need - it.have)
+    end
+    return table.concat(parts, "、")
+end
+local shortReported = setmetatable({}, { __mode = "k" })
+local function reportShort(plan, info, slug, force)
+    if shortReported[plan] and not force then return end
+    shortReported[plan] = true
+    say(string.format("無限副本手冊排到 %d 級（%s，目標 %d）就排不下去：拍賣行的材料不夠。前面的步驟可以先照做。",
+        info.reached or 0, tostring(slug or "?"), info.t or 0))
+    if info.noRoute then
+        say("  後面沒有能用的配方（被設定排除、或學不到；打 /手冊原因 看手冊的原因）。")
+        return
+    end
+    if #(info.items or {}) == 0 then
+        say("  算不出還差哪些（後面那段太難排）；等拍賣行補貨後再按「開始計算」。")
+        return
+    end
+    say("  要升到 " .. tostring(info.t) .. "，還差這些（手冊挑「另外要弄的最少」的排法算的）：")
+    for i, it in ipairs(info.items) do
+        if i > MAX_LINES then say("  還有 " .. (#info.items - MAX_LINES) .. " 樣，打 /手冊原因 看全部。"); break end
+        local line = string.format("  %d. %s 還差 %d 個（要 %d、拍賣行剩 %d）", i, itemName(it.id) or ("#" .. it.id), it.need - it.have, it.need, it.have)
+        if it.ore and (it.oreHave or 0) > 0 then
+            line = line .. string.format("；拍賣行有 %s %d 個，有採礦可以買礦自己熔", itemName(it.ore) or ("#" .. it.ore), it.oreHave)
+        end
+        say(line)
+    end
+    say("  可以：自己採／打怪拿、或等拍賣行補貨，再按「開始計算」（會從你那時的等級接著排）。")
+end
+
 local function report(plan, PD, force)
     if not stuck(plan) then return end
     if reported[plan] and not force then return end
@@ -338,6 +389,12 @@ local function install()
     PD.PlanStatusParts = function(plan, ...)
         local a, b = orig(plan, ...)
         local ok, extra = pcall(function()
+            local info, slug = partialOf(plan, PD)
+            if info and hasSteps(plan) then
+                if PD.autoSnapshot == plan then reportShort(plan, info, slug) end
+                if info.noRoute then return "原因：後面沒有能用的配方（/手冊原因）" end
+                return "原因：拍賣行材料不夠" .. (#(info.items or {}) > 0 and ("：" .. shortList(info, 2)) or "") .. "（/手冊原因）"
+            end
             if not stuck(plan) then return nil end
             if PD.autoSnapshot == plan then report(plan, PD) end
             return shortReason(plan)
@@ -562,11 +619,12 @@ local function cappedMarket(market, caps)
 end
 
 local fixNote = { last = 0 }
-local function noteFix(entry)
+local function noteFix(entry, quiet)
     if not DB then return end
     DB.fixLog = DB.fixLog or {}
     table.insert(DB.fixLog, 1, entry)
     while #DB.fixLog > 20 do table.remove(DB.fixLog) end
+    if quiet then return end
     local now = (GetTime and GetTime()) or 0
     if now - fixNote.last < 10 then return end   -- 同一次計算只說一次
     fixNote.last = now
@@ -583,11 +641,12 @@ local function noteFix(entry)
 end
 
 local rawNote = { last = 0 }
-local function noteRaw(entry)
+local function noteRaw(entry, quiet)
     if not DB then return end
     DB.rawLog = DB.rawLog or {}
     table.insert(DB.rawLog, 1, entry)
     while #DB.rawLog > 20 do table.remove(DB.rawLog) end
+    if quiet then return end
     local now = (GetTime and GetTime()) or 0
     if now - rawNote.last < 10 then return end   -- 同一次計算只說一次
     rawNote.last = now
@@ -598,6 +657,15 @@ local function noteRaw(entry)
     end
     say("手冊排 " .. tostring(entry.s) .. "→" .. tostring(entry.target) .. " 級這段排不出來（它不會「一部分自己做、一部分直接買」中間材料）；已請它不用 "
         .. table.concat(names, "、") .. "，改成直接買做好的，排到 " .. tostring(entry.reached) .. " 級。")
+end
+
+local extNote = { last = 0 }
+local function noteExt(entry)
+    local now = (GetTime and GetTime()) or 0
+    if now - extNote.last < 10 then return end   -- 同一次計算只說一次
+    extNote.last = now
+    say("手冊整段（" .. tostring(entry.s) .. "→" .. tostring(entry.target) .. " 級）一次排不出來；補強分 " .. tostring(entry.segs)
+        .. " 段接著排，排到 " .. tostring(entry.reached) .. " 級" .. ((tonumber(entry.reached) or 0) < (tonumber(entry.target) or 0) and "（後面拍賣行材料不夠，見下面）" or "") .. "。")
 end
 
 local function bad(sol)
@@ -651,12 +719,13 @@ local function intermediateRaws(problem, market, s, t)
             end
         end
     end
-    table.sort(list, function(a, b) return a.id < b.id end)
+    -- 剩最少的原料先試（原料剩一點點、做不夠又要買，最容易卡住）
+    table.sort(list, function(a, b) if a.have ~= b.have then return a.have < b.have end return a.id < b.id end)
     return #list > 0 and list or nil
 end
 
 local MAX_RAW_TRIES = 3
-local RAW_BUDGET_MS = 1000   -- 「拿掉原料再算」每一次最多花多久（手冊整條路線只給 8 秒）
+local RAW_BUDGET_MS = 2500   -- 「拿掉原料再算」每一段最多花多久
 local function clockMs()
     if debugprofilestop then
         local ok, v = pcall(debugprofilestop)
@@ -664,15 +733,15 @@ local function clockMs()
     end
     return ((GetTime and GetTime()) or 0) * 1000
 end
--- 同一個專業、同一個起點，試過「拿掉原料」沒用，就先不要再試（手冊會一直縮小目標重算，每次都試會把它算路線的時間用光）
-local rawMiss = {}
+-- 同一個專業、同一個起點，試過沒用，就先不要再試（手冊會一直縮小目標重算，每次都試會把時間用光）
+local rawMiss, extMiss, rawGood = {}, {}, {}
 local RAW_MISS_SEC = 90
 local function rawKey(problem, s)
     return tostring(type(problem) == "table" and problem.profession or "?") .. ":" .. tostring(s)
 end
--- 補強自己多算的時間：同一個專業、同一個起點，90 秒內最多多花 2 秒（手冊整條路線只給 8 秒，不能被我們用光）
+-- 「整數次買不夠重排」＋「拿掉原料再算」最多多花多久：同一個專業、同一個起點，90 秒內 3 秒
 local spent = {}
-local EXTRA_BUDGET_MS = 2000
+local EXTRA_BUDGET_MS = 3000
 local function budgetEntry(rk)
     local nowT = (GetTime and GetTime()) or 0
     local e = spent[rk]
@@ -682,6 +751,142 @@ local function budgetEntry(rk)
     end
     return e
 end
+
+-- ── 0.3：接著排（一段到不了，就從排得到的地方接著排下一段，直到 300）──
+-- 手冊把整段（例 55→300）丟給算路線的程式，到不了就只往下縮、排出前面一段，後面就不排了（「已計算至 104」）。
+-- 但常常是「整段一起算」才到不了：前面用掉的材料、中間材料的毛病，分段算反而排得出來。
+-- 這裡：一段排到 r 級就停時，用「前面幾段買掉的材料扣掉後的拍賣行」從 r 接著排，一段一段接到目標，
+-- 接起來交給手冊（手冊會照整數次再對一次拍賣行數量，接起來的也一樣過得了才會用）。
+-- 真的排不到目標：記下「還差哪些材料、差幾個」，在狀態那行和聊天框寫出來。
+local EXT_BUDGET_MS = 15000      -- 接著排最多多花多久
+local CPU_LIMIT_MS = 30000       -- 手冊算一條路線的時間上限（原本 8 秒；只在開著補強時調高）
+local MAX_SEGS = 8
+
+-- 前面幾段已經買掉的（used[物品] = 個數）從最便宜的扣掉，剩下的才給下一段
+local function consumedMarket(market, used)
+    local m2 = {}
+    for k, v in pairs(market) do m2[k] = v end
+    m2.buy = nil
+    m2.buy_fn = function(id)
+        local raw = rawBuy(market, id)
+        local u = used[tonumber(id) or id]
+        if not u or u <= 0 or raw == nil or type(raw) ~= "table" then return raw end
+        local tiers = {}
+        for i = 1, #raw do tiers[#tiers + 1] = raw[i] end
+        table.sort(tiers, function(a, b)
+            return (a.unit_price or a.unitPrice or 0) < (b.unit_price or b.unitPrice or 0)
+        end)
+        local out, skip = {}, u
+        for _, t in ipairs(tiers) do
+            local q = t.max_qty or t.maxQty or math.huge
+            if skip >= q then
+                skip = skip - q
+            else
+                local nt = {}
+                for k, v in pairs(t) do nt[k] = v end
+                nt.max_qty, nt.maxQty = q - skip, nil
+                skip = 0
+                out[#out + 1] = nt
+            end
+        end
+        return out
+    end
+    return m2
+end
+
+-- 前面那段學了哪些配方、買了哪些工具：下一段當作已經會、已經有（不再算一次學費、不再買一次工具）
+local function advancePlayer(problem, player, sol)
+    local p2 = {}
+    for k, v in pairs(player) do p2[k] = v end
+    local known, tools = {}, {}
+    for k, v in pairs(type(player.known_recipes) == "table" and player.known_recipes or {}) do known[k] = v end
+    for k, v in pairs(type(player.owned_tools) == "table" and player.owned_tools or {}) do tools[k] = v end
+    local isTool = {}
+    for _, t in ipairs(type(problem.tools) == "table" and problem.tools or {}) do
+        if type(t) == "table" and t.item_id then isTool[t.item_id] = true end
+    end
+    for _, st in ipairs(sol.steps or {}) do
+        if st.kind == "tool_buy" then
+            local tid = st.outputs and st.outputs[1] and tonumber(st.outputs[1][1])
+            if tid then tools[tid] = true end
+        elseif st.spell_id and st.kind ~= "gather" and st.kind ~= "essence_convert" then
+            known[st.spell_id] = true
+            local r = recipeOf(problem, st.spell_id)
+            for _, o in ipairs(r and r.outputs or {}) do
+                local oid = tonumber(o[1])
+                if oid and isTool[oid] then tools[oid] = true end
+            end
+        end
+    end
+    p2.known_recipes, p2.owned_tools = known, tools
+    return p2
+end
+
+-- 一條排到目標、但照整數次買有幾樣不夠的路線：從頭取最長的一截（最後一步是升級的那步），照整數次買都夠就用這一截。
+-- 這一截是手冊「整條一起想過」排出來的前半段，比一段一段貪心往前排更不會把後面要用的材料先用掉。
+local function salvagePrefix(problem, mkt, ply, sol, a)
+    local steps = type(sol) == "table" and sol.steps
+    if type(steps) ~= "table" or #steps == 0 then return nil end
+    for k = #steps, 1, -1 do
+        local st = steps[k]
+        local fr, to = tonumber(st.from_skill), tonumber(st.to_skill)
+        if fr and to and to > fr and to > (tonumber(a) or 0) then
+            local pre = {}
+            for i = 1, k do pre[i] = steps[i] end
+            local cand = {}
+            for kk, v in pairs(sol) do cand[kk] = v end
+            cand.steps = pre
+            cand.reached_skill = to
+            cand.status = "complete"
+            cand.is_optimal = false
+            if not shortages(problem, mkt, ply, cand) then return cand end
+        end
+    end
+    return nil
+end
+
+-- 幾段接成一段（手冊只看：steps、reached_skill、status、is_optimal、預算那幾欄、prep_confidence、safe_gross_cost_copper）
+local function combine(segs, s, t)
+    local last = segs[#segs]
+    local out = {}
+    for k, v in pairs(last) do out[k] = v end
+    local steps = {}
+    for _, sg in ipairs(segs) do
+        for _, st in ipairs(sg.steps or {}) do steps[#steps + 1] = st end
+    end
+    out.steps = steps
+    out.start_skill = s
+    out.target_skill = t
+    out.reached_skill = reachedOf(last, s)
+    out.status = "complete"
+    out.is_optimal = false
+    for _, key in ipairs({ "gross_cost_copper", "safe_gross_cost_copper", "planned_gross_cost_copper", "objective_value_copper",
+        "anti_farm_net_spend_copper", "gross_std_copper", "owned_opportunity_cost_copper" }) do
+        local sum, all = 0, true
+        for _, sg in ipairs(segs) do
+            local v = tonumber(sg[key])
+            if v then sum = sum + v else all = false end
+        end
+        if all then out[key] = sum end
+    end
+    local pc
+    for _, sg in ipairs(segs) do
+        local v = tonumber(sg.prep_confidence)
+        if v and (not pc or v < pc) then pc = v end
+    end
+    out.prep_confidence = pc or out.prep_confidence
+    out.foreverStitched = #segs
+    return out
+end
+
+local function noteShort(info)
+    shortInfo[info.prof or "?"] = info
+    if not DB then return end
+    DB.shortLog = DB.shortLog or {}
+    table.insert(DB.shortLog, 1, info)
+    while #DB.shortLog > 10 do table.remove(DB.shortLog) end
+end
+
 local hookedOC = false
 local function hookOptimizer()
     if hookedOC then return true end
@@ -689,108 +894,329 @@ local function hookOptimizer()
     local OC = S and S.OptimizerCore
     if type(OC) ~= "table" or type(OC.solve_profession_route) ~= "function" then return false end
     local orig = OC.solve_profession_route
+
+    -- 手冊算一條路線的時間上限調高（接著排要多算幾段）：包 NewJob，只改這次的選項，不動手冊的設定表
+    if type(S.NewJob) == "function" then
+        local origNew = S.NewJob
+        S.NewJob = function(slug, opts, ...)
+            if type(opts) == "table" and not (DB and DB.fixOff) then
+                local cur = tonumber(opts.cpuLimitMs) or 8000
+                if cur < CPU_LIMIT_MS then opts.cpuLimitMs = CPU_LIMIT_MS end
+            end
+            return origNew(slug, opts, ...)
+        end
+    end
+
     -- 不能包在 pcall 裡呼叫原本的：手冊算的時候會讓出（coroutine yield），pcall 會擋住
     OC.solve_profession_route = function(problem, market, player, options, s, t, ...)
         local extra = pack(...)
         local res = pack(orig(problem, market, player, options, s, t, ...))
-        if (DB and DB.fixOff) or type(market) ~= "table" then
+        if (DB and DB.fixOff) or type(market) ~= "table" or type(problem) ~= "table" then
             pcall(record, problem, market, player, options, s, t, unpack(res, 1, res.n))
             return unpack(res, 1, res.n)
         end
+        local prof = tostring(problem.profession or "?")
 
-        -- 照整數次買不夠的那幾樣，告訴它「拍賣行少一點」再排（0.2）。
-        -- base＝這次排路線用的行情（0.2.2 可能已經拿掉幾樣原料）；夠不夠一律對手冊原本的行情。
-        -- 回傳：能用的結果（本來就夠、或重排後夠了）；排不出夠的回傳 nil。第二個是要記的紀錄。
-        local rk = rawKey(problem, s)
-        local bud = budgetEntry(rk)
-        local function repair(base, r, maxTries)
-            if bad(r[1]) then return r, nil end
-            local ok, short = pcall(shortages, problem, market, player, r[1])
-            if not ok or not short then return r, nil end
-            if bud.ms >= EXTRA_BUDGET_MS then maxTries = 0 end
-            local caps, tries, first = {}, 0, {}
-            for id, x in pairs(short) do first[#first + 1] = { id = id, need = x.need, have = x.have } end
-            table.sort(first, function(a, b) return a.id < b.id end)
-            local best = nil
-            while ok and short and tries < (maxTries or MAX_TRIES) do
-                tries = tries + 1
-                for id, x in pairs(short) do
-                    local cur = caps[id] or x.have
-                    caps[id] = math.max(0, math.floor(cur - math.max(x.need - x.have, x.per, 1)))
-                end
-                local okm, m2 = pcall(cappedMarket, base, caps)
-                if not okm then break end
-                local c0 = clockMs()
-                local r2 = pack(orig(problem, m2, player, options, s, t, unpack(extra, 1, extra.n)))
-                bud.ms = bud.ms + (clockMs() - c0)
-                if bad(r2[1]) then break end
-                ok, short = pcall(shortages, problem, market, player, r2[1])
-                if ok and not short then best = r2 end
+        -- 一段：照手冊算 → 整數次買不夠就請它少用一點重排（0.2）→ 還到不了就試拿掉中間材料的原料（0.2.2）
+        -- mkt＝這一段用的拍賣行（接著排時是扣掉前面買的）；夠不夠也對 mkt。回傳：結果、是不是「整數次買不夠又修不好」、紀錄
+        -- 手冊自己：一段少於 10 級時，換配方不加成本、每個配方至少升 1 級就好（不然至少要 5 級，一兩級的小段永遠排不出來）
+        local smallOpts = nil
+        local function optsFor(a, b)
+            if type(options) ~= "table" or (tonumber(b) or 0) - (tonumber(a) or 0) >= 10 then return options end
+            if options.min_segment_points == 1 and (options.switch_cost_ratio or 0) == 0 then return options end
+            if not smallOpts then
+                smallOpts = {}
+                for k, v in pairs(options) do smallOpts[k] = v end
+                smallOpts.min_segment_points = 1
+                smallOpts.switch_cost_ratio = 0.0
             end
-            return best, { t = (time and time()) or 0, s = s, target = t, tries = tries, ok = best ~= nil, items = first }
+            return smallOpts
         end
+        local function solveSeg(mkt, ply, a, b, first)
+            local segT0 = clockMs()
+            local options = optsFor(a, b)
+            local r = first or pack(orig(problem, mkt, ply, options, a, b, unpack(extra, 1, extra.n)))
+            local rk = rawKey(problem, a)
+            local bud = budgetEntry(rk)
+            local function repair(base, rr, maxTries)
+                if bad(rr[1]) then return rr, nil end
+                local ok, short = pcall(shortages, problem, mkt, ply, rr[1])
+                if not ok or not short then return rr, nil end
+                if bud.ms >= EXTRA_BUDGET_MS then maxTries = 0 end
+                local caps, tries, firstList = {}, 0, {}
+                for id, x in pairs(short) do firstList[#firstList + 1] = { id = id, need = x.need, have = x.have } end
+                table.sort(firstList, function(x, y) return x.id < y.id end)
+                local best = nil
+                while ok and short and tries < (maxTries or MAX_TRIES) do
+                    tries = tries + 1
+                    for id, x in pairs(short) do
+                        local cur = caps[id] or x.have
+                        caps[id] = math.max(0, math.floor(cur - math.max(x.need - x.have, x.per, 1)))
+                    end
+                    local okm, m2 = pcall(cappedMarket, base, caps)
+                    if not okm then break end
+                    local c0 = clockMs()
+                    local r2 = pack(orig(problem, m2, ply, options, a, b, unpack(extra, 1, extra.n)))
+                    bud.ms = bud.ms + (clockMs() - c0)
+                    if bad(r2[1]) then break end
+                    ok, short = pcall(shortages, problem, mkt, ply, r2[1])
+                    if ok and not short then best = r2 end
+                end
+                return best, { t = (time and time()) or 0, s = a, target = b, tries = tries, ok = best ~= nil, items = firstList }
+            end
 
-        local fixed, entry = repair(market, res)
-        local broken = false
-        if entry then
-            if fixed then res = fixed else broken = true end
-        end
-
-        -- 0.2.2：到不了、只到一半、或整數次買不夠又修不好 → 試「某樣中間材料的原料當作沒有」，讓它改成直接買中間材料。
-        -- 只有排得比原本遠、而且照整數次買也夠（或修得好），才換成新的。
-        local rawUsed = nil
-        local nowT = (GetTime and GetTime()) or 0
-        if tonumber(t) and (broken or reachedOf(res[1], s) < tonumber(t)) and bud.ms < EXTRA_BUDGET_MS
-            and not (rawMiss[rk] and nowT - rawMiss[rk] < RAW_MISS_SEC) then
-            local okL, raws = pcall(intermediateRaws, problem, market, s, t)
-            if okL and raws then
-                local sets = {}
-                for i = 1, math.min(#raws, MAX_RAW_TRIES) do sets[#sets + 1] = { raws[i] } end
-                if #raws > 1 then sets[#sets + 1] = raws end
-                local baseReach = broken and (tonumber(s) or 0) or reachedOf(res[1], s)
-                local got = nil
-                local t0 = clockMs()
-                for _, set in ipairs(sets) do
-                    if clockMs() - t0 > RAW_BUDGET_MS or bud.ms >= EXTRA_BUDGET_MS then break end
-                    local caps = {}
-                    for _, x in ipairs(set) do caps[x.id] = 0 end
-                    local okm, m2 = pcall(cappedMarket, market, caps)
-                    if okm then
-                        local c0 = clockMs()
-                        local r2 = pack(orig(problem, m2, player, options, s, t, unpack(extra, 1, extra.n)))
-                        bud.ms = bud.ms + (clockMs() - c0)
-                        if reachedOf(r2[1], s) > baseReach then
-                            local r3, e3 = repair(m2, r2, 3)
-                            if r3 then
-                                got = { res = r3, set = set, fix = e3 }
-                                baseReach = reachedOf(r3[1], s)
-                                if baseReach >= tonumber(t) then break end
+            local fixed, entry = repair(mkt, r)
+            local broken = false
+            if entry then
+                if fixed then r = fixed else broken = true end
+            end
+            local rawUsed = nil
+            local nowT = (GetTime and GetTime()) or 0
+            if DB and DB.traceOn then
+                DB.trace = DB.trace or {}
+                if #DB.trace < 300 then DB.trace[#DB.trace + 1] = string.format("  seg %s->%s bud=%.0f miss=%s", tostring(a), tostring(b), bud.ms, tostring(rawMiss[rk])) end
+            end
+            local good = rawGood[rk]
+            if good and nowT - good.at > RAW_MISS_SEC then good = nil; rawGood[rk] = nil end
+            local missed = rawMiss[rk] and nowT - rawMiss[rk] < RAW_MISS_SEC
+            if tonumber(b) and (broken or reachedOf(r[1], a) < tonumber(b)) and (good or (bud.ms < EXTRA_BUDGET_MS and not missed)) then
+                local okL, raws = pcall(intermediateRaws, problem, mkt, a, b)
+                if okL and raws then
+                    -- 試的順序：這個起點之前試成功過的那一組 → 全部一起拿掉 → 一樣一樣（剩最少的先）
+                    local sets = {}
+                    if good then
+                        local byId = {}
+                        for _, x in ipairs(raws) do byId[x.id] = x end
+                        local gs = {}
+                        for _, id in ipairs(good.ids) do if byId[id] then gs[#gs + 1] = byId[id] end end
+                        if #gs > 0 then sets[#sets + 1] = gs end
+                    end
+                    if not missed and bud.ms < EXTRA_BUDGET_MS then
+                        if #raws > 1 then sets[#sets + 1] = raws end
+                        for i = 1, math.min(#raws, MAX_RAW_TRIES) do sets[#sets + 1] = { raws[i] } end
+                    end
+                    local baseReach = broken and (tonumber(a) or 0) or reachedOf(r[1], a)
+                    local got, improved, brokenBest = nil, false, nil
+                    local t0 = clockMs()
+                    for i, set in ipairs(sets) do
+                        if i > 1 and (clockMs() - t0 > RAW_BUDGET_MS or bud.ms >= EXTRA_BUDGET_MS) then break end
+                        local caps = {}
+                        for _, x in ipairs(set) do caps[x.id] = 0 end
+                        local okm, m2 = pcall(cappedMarket, mkt, caps)
+                        if okm then
+                            local c0 = clockMs()
+                            local r2 = pack(orig(problem, m2, ply, options, a, b, unpack(extra, 1, extra.n)))
+                            bud.ms = bud.ms + (clockMs() - c0)
+                            if DB and DB.traceOn and DB.trace and #DB.trace < 300 then
+                                local ids = {}
+                                for _, x in ipairs(set) do ids[#ids + 1] = tostring(x.id) .. "(" .. tostring(x.have) .. ")" end
+                                DB.trace[#DB.trace + 1] = string.format("   raw try %s->%s drop %s → reach %s status %s", tostring(a), tostring(b),
+                                    table.concat(ids, ","), tostring(reachedOf(r2[1], a)), tostring(r2[1] and r2[1].status))
+                            end
+                            if reachedOf(r2[1], a) > baseReach then
+                                -- 拿掉這組原料確實排得比較遠：記起來，這個起點之後（手冊往下縮目標再算）先用這組
+                                if not improved then
+                                    local ids = {}
+                                    for _, x in ipairs(set) do ids[#ids + 1] = x.id end
+                                    rawGood[rk] = { ids = ids, at = nowT }
+                                    improved = true
+                                end
+                                local r3, e3 = repair(m2, r2, 3)
+                                if r3 then
+                                    got = { res = r3, set = set, fix = e3 }
+                                    baseReach = reachedOf(r3[1], a)
+                                    if baseReach >= tonumber(b) then break end
+                                elseif not brokenBest or reachedOf(r2[1], a) > reachedOf(brokenBest.res[1], a) then
+                                    -- 排得到、但照整數次買有一兩樣不夠：留著，接著排時取它前面買得起的那一截
+                                    brokenBest = { res = r2, set = set, fix = e3 }
+                                end
                             end
                         end
                     end
-                end
-                if got then
-                    res, broken, rawUsed = got.res, false, got
-                    if got.fix then entry = got.fix end
-                    rawMiss[rk] = nil
-                else
-                    rawMiss[rk] = nowT
+                    if got then
+                        r, broken, rawUsed = got.res, false, got
+                        if got.fix then entry = got.fix end
+                        rawMiss[rk] = nil
+                    elseif brokenBest and (broken or bad(r[1])) then
+                        r, broken, rawUsed = brokenBest.res, true, brokenBest
+                        if brokenBest.fix then entry = brokenBest.fix end
+                    elseif not improved then
+                        rawMiss[rk] = nowT
+                    end
                 end
             end
+            if DB and DB.traceOn then
+                DB.trace = DB.trace or {}
+                if #DB.trace < 300 then
+                    DB.trace[#DB.trace + 1] = string.format("%s %s->%s reach=%s broken=%s raw=%s fix=%s %.0fms",
+                        prof, tostring(a), tostring(b), tostring(reachedOf(r[1], a)), tostring(broken), tostring(rawUsed ~= nil), tostring(entry and entry.ok), clockMs() - segT0)
+                end
+            end
+            return r, broken, entry, rawUsed
         end
-        if entry then pcall(noteFix, entry) end
+
+        -- 注意：會呼叫手冊算路線（會讓出）的地方都不能包 pcall；只有不會讓出的小工具包 pcall
+        local r1, broken, entry, rawUsed = solveSeg(market, player, s, t, res)
+        res = r1
+        local function noteFirst(quiet)
+            if entry then pcall(noteFix, entry, quiet) end
+            if rawUsed and not broken then
+                local items = {}
+                for _, x in ipairs(rawUsed.set) do items[#items + 1] = { id = x.id, via = x.via, have = x.have } end
+                pcall(noteRaw, { t = (time and time()) or 0, s = s, target = t, reached = reachedOf(res[1], s), items = items }, quiet)
+            end
+        end
+
+        -- 0.3：接著排
+        local nT = tonumber(t)
+        local ek = rawKey(problem, s)
+        local nowT = (GetTime and GetTime()) or 0
+        local usable = not broken and not bad(res[1])
+        local reach = usable and reachedOf(res[1], s) or (tonumber(s) or 0)
+        if nT and reach < nT and not (extMiss[ek] and nowT - extMiss[ek] < RAW_MISS_SEC) then
+            local function extend()
+                local t0 = clockMs()
+                local function timeLeft() return clockMs() - t0 < EXT_BUDGET_MS end
+                local segs, used = {}, {}
+                local cur, ply, mkt = tonumber(s) or 0, player, market
+                local function takeSeg(sol)
+                    local okD, d = pcall(integerDemand, problem, ply, sol)
+                    if not okD then return false end
+                    local okP, p2 = pcall(advancePlayer, problem, ply, sol)
+                    if not okP then return false end
+                    for id, q in pairs(d) do used[id] = (used[id] or 0) + q end
+                    local okM, m2 = pcall(consumedMarket, market, used)
+                    if not okM then return false end
+                    segs[#segs + 1] = sol
+                    ply, mkt = p2, m2
+                    cur = reachedOf(sol, cur)
+                    return true
+                end
+                local skipFull = true          -- 第一段整段（s→t）上面已經算過
+                if usable and reach > cur then
+                    if not takeSeg(res[1]) then return nil end
+                end
+                local guard = 0
+                while cur < nT and guard < MAX_SEGS and timeLeft() do
+                    guard = guard + 1
+                    local got = nil
+                    if not skipFull then
+                        local rr, br = solveSeg(mkt, ply, cur, nT)
+                        if not br and not bad(rr[1]) and reachedOf(rr[1], cur) > cur then
+                            got = rr[1]
+                        elseif br and not bad(rr[1]) then
+                            local okP, pre = pcall(salvagePrefix, problem, mkt, ply, rr[1], cur)
+                            if okP and pre and reachedOf(pre, cur) > cur then got = pre end
+                        end
+                    elseif broken and not bad(res[1]) then
+                        local okP, pre = pcall(salvagePrefix, problem, mkt, ply, res[1], cur)
+                        if okP and pre and reachedOf(pre, cur) > cur then got = pre end
+                    end
+                    skipFull = false
+                    if not got then
+                        -- 往下縮：找從 cur 排得到的最高那一級
+                        local lo, hi = cur + 1, nT - 1
+                        while lo <= hi and timeLeft() do
+                            local mid = math.floor((lo + hi) / 2)
+                            local rr, br = solveSeg(mkt, ply, cur, mid)
+                            if not br and not bad(rr[1]) and reachedOf(rr[1], cur) >= mid then
+                                got = rr[1]; lo = mid + 1
+                            else
+                                hi = mid - 1
+                            end
+                        end
+                    end
+                    if not got then break end
+                    if not takeSeg(got) then break end
+                end
+                -- 排不到目標：算「還差哪些材料」（剩下那段當拍賣行要多少有多少，排一條，看要買的比拍賣行剩下的多多少）
+                if cur < nT and timeLeft() then
+                    local inf = {}
+                    for k, v in pairs(market) do inf[k] = v end
+                    inf.buy = nil
+                    inf.buy_fn = function(id)
+                        -- 拍賣行剩的照原價；超過的當作「另外弄到」，價錢算很貴（十倍、至少 5 金），讓它挑最少要另外弄的那條
+                        local raw = rawBuy(mkt, id)
+                        if type(raw) == "number" then return raw end
+                        local out, maxP = {}, 0
+                        for i = 1, (type(raw) == "table" and #raw or 0) do
+                            local nt = {}
+                            for k2, v2 in pairs(raw[i]) do nt[k2] = v2 end
+                            out[#out + 1] = nt
+                            local p0 = tonumber(nt.unit_price or nt.unitPrice) or 0
+                            if p0 > maxP then maxP = p0 end
+                        end
+                        if maxP <= 0 then
+                            local orig0 = rawBuy(market, id)
+                            if type(orig0) == "table" then
+                                for i = 1, #orig0 do
+                                    local p0 = tonumber(orig0[i].unit_price or orig0[i].unitPrice) or 0
+                                    if p0 > maxP then maxP = p0 end
+                                end
+                            end
+                        end
+                        out[#out + 1] = { unit_price = math.max(maxP * 10, 50000), max_qty = math.huge, bundle_size = 1,
+                            source = "market", real_item_id = id }
+                        return out
+                    end
+                    local rr = pack(orig(problem, inf, ply, options, cur, nT, unpack(extra, 1, extra.n)))
+                    local items = {}
+                    if not bad(rr[1]) then
+                        local okD, d = pcall(integerDemand, problem, ply, rr[1])
+                        for id, need in pairs(okD and d or {}) do
+                            local have = supplyOf(problem, mkt, id)
+                            if need > have then
+                                local ore = ORE_OF[id]
+                                items[#items + 1] = { id = id, need = need, have = have, ore = ore,
+                                    oreHave = ore and supplyOf(problem, market, ore) or nil }
+                            end
+                        end
+                        table.sort(items, function(x, y) return (x.need - x.have) > (y.need - y.have) end)
+                    end
+                    pcall(noteShort, { prof = prof, s = tonumber(s), t = nT, reached = cur, items = items,
+                        noRoute = bad(rr[1]) or nil, at = (time and time()) or 0 })
+                end
+                if #segs == 0 then return nil end
+                local okC, sol = pcall(combine, segs, tonumber(s) or 0, nT)
+                if not okC then return nil end
+                -- 接起來的整條照手冊的買法對原本的拍賣行再對一次（不夠就不用）
+                local okSh, short = pcall(shortages, problem, market, player, sol)
+                if not okSh or short then return nil end
+                if cur >= nT then shortInfo[prof] = nil end
+                return sol
+            end
+            local ext = extend()
+            local okE = true
+            if okE and ext then
+                noteFirst(true)
+                local keep = res
+                res = pack(ext, unpack(keep, 2, keep.n))   -- 第二個以後的回傳值照原本的（手冊只用第一個）
+                if res.n < keep.n then res.n = keep.n end
+                broken = false
+                extMiss[ek] = nil
+                pcall(noteExt, { s = s, target = t, reached = reachedOf(ext, s), segs = ext.foreverStitched })
+                if DB then
+                    DB.extLog = DB.extLog or {}
+                    table.insert(DB.extLog, 1, { t = (time and time()) or 0, prof = prof, s = s, target = t,
+                        reached = reachedOf(ext, s), segs = ext.foreverStitched })
+                    while #DB.extLog > 20 do table.remove(DB.extLog) end
+                end
+            else
+                extMiss[ek] = nowT
+                noteFirst(false)
+            end
+        else
+            noteFirst(false)
+            if nT and reach >= nT then shortInfo[prof] = nil end
+        end
+
         if broken then
             -- 照整數次買怎樣都不夠：原樣交回，手冊會把整條路線丟掉、一步都不給。
-            -- 改成交回「到不了」，手冊就會自己把目標往下縮、排出買得到的那一段（可以先照做，之後再算）。
+            -- 改成交回「到不了」，手冊就會自己把目標往下縮、排出買得到的那一段。
             local copy = {}
             for k, v in pairs(res[1]) do copy[k] = v end
             copy.status, copy.steps, copy.reached_skill = "unreachable", {}, tonumber(s) or copy.start_skill
             res = pack(copy)
-        end
-        if rawUsed then
-            local items = {}
-            for _, x in ipairs(rawUsed.set) do items[#items + 1] = { id = x.id, via = x.via, have = x.have } end
-            pcall(noteRaw, { t = (time and time()) or 0, s = s, target = t, reached = reachedOf(res[1], s), items = items })
         end
         pcall(record, problem, market, player, options, s, t, unpack(res, 1, res.n))
         return unpack(res, 1, res.n)
@@ -799,7 +1225,8 @@ local function hookOptimizer()
     return true
 end
 
-ForeverDFFixInternal = { shortages = shortages, cappedMarket = cappedMarket, integerDemand = integerDemand, intermediateRaws = intermediateRaws }
+ForeverDFFixInternal = { shortages = shortages, cappedMarket = cappedMarket, integerDemand = integerDemand, intermediateRaws = intermediateRaws,
+    consumedMarket = consumedMarket, combine = combine, shortInfo = shortInfo }
 
 SLASH_FOREVERDFFIX1 = "/手冊原因"
 SLASH_FOREVERDFFIX2 = "/dffix"
@@ -817,6 +1244,11 @@ SlashCmdList.FOREVERDFFIX = function(msg)
     local ns = _G.DF_NS
     local PD = ns and ns.ProfModule
     local plan = PD and PD.autoSnapshot
+    local sinfo, sslug = partialOf(plan, PD)
+    if sinfo and hasSteps(plan) then
+        reportShort(plan, sinfo, sslug, true)
+        return
+    end
     if stuck(plan) then
         local c = collect(plan)
         say("全部原因（" .. #c.all .. " 項）：")

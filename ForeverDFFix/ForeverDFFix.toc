@@ -1,8 +1,8 @@
 ## Interface: 16001
-## Title: |cff66ccff無限副本手冊 補強（升級路線：修整條被丟掉、顯示原因）|r
-## Notes: 修無限副本手冊升級路線「算好了卻整條被丟掉」（材料進位多要幾個、超過拍賣行數量）和「中間材料一部分做一部分買就排不出來」；算不出來時把原因（含沒有拍賣行全場掃描）寫在那行後面、印在聊天框，/手冊原因 看全部。不改手冊的檔案。
+## Title: |cff66ccff無限副本手冊 補強（升級路線排到底、不夠就說差什麼）|r
+## Notes: 讓無限副本手冊的升級路線盡量排到目標：材料進位、中間材料、整段排不出來就一段一段接著排；真的排不到就寫出拍賣行還差哪些材料、差幾個。算不出來時把原因（含沒有拍賣行全場掃描）寫在那行後面、印在聊天框，/手冊原因 看全部。不改手冊的檔案。
 ## Author: wow-forever-addons
-## Version: 0.2.2
+## Version: 0.3.0
 ## IconTexture: Interface\Icons\Trade_BlackSmithing
 ## OptionalDeps: DungeonsForever, DungeonsForeverProf
 ## SavedVariables: ForeverDFFixDB
