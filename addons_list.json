@@ -311,7 +311,7 @@
       "autoInstall": true
     },
     {
-      "name": "無限副本手冊 補強（升級路線算好了卻因材料差幾個被整條丟掉時，請手冊重排；算不出來時把原因寫出來）",
+      "name": "無限副本手冊 補強（專業升級盡量排到目標：一段一段接著排、排不到寫出拍賣行還差什麼；背景試聯合升級和排除的配方，比較好才提醒）",
       "type": "github-branch",
       "repo": "pinshawn/wow-forever-addons",
       "branch": "main",
@@ -325,7 +325,7 @@
       "autoInstall": true
     },
     {
-      "name": "副本任務怪標記（地城裡要打的任務怪，名條上標骷髏；沒開 Polestar 也能用）",
+      "name": "副本任務怪標記（任務怪名條標骷髏：副本裡遊戲藏編號時問遊戲；野外 Polestar 沒標、Questie 說要打的也補上，有數字加 3/5）",
       "type": "github-branch",
       "repo": "pinshawn/wow-forever-addons",
       "branch": "main",
