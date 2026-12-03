@@ -717,9 +717,83 @@ local function status()
         parts[#parts + 1] = ROLE_NAME[name] .. "：" .. s
     end
     say("各檔：" .. table.concat(parts, "｜"))
-    say("簡體轉繁體：" .. (s2tOn and "開" or "關"))
-    say("指令：/字型（開關視窗）｜/字型 開、關（字型）｜/字型 簡轉繁（切換）｜/字型 測試｜/字型 這裡")
+    say("簡體轉繁體：" .. (s2tOn and "開" or "關") .. "｜人物外框＋圈圈：" .. (outlineOn() and "開" or "關")
+        .. (outlineModeOff() and "（描邊模式是關的，看不到）" or ""))
+    say("指令：/字型（開關視窗）｜/字型 開、關（字型）｜/字型 簡轉繁（切換）｜/字型 輪廓（外框＋圈圈 切換）｜/字型 測試｜/字型 這裡")
 end
+
+-----------------------------------------------------------------------------
+-- 6b. 人物輪廓（自己亮亮的）：遊戲內建「自身醒目標示」的外框＋腳下圈圈
+-- 遊戲設定頁（選項 → 戰鬥 →「自身醒目標示」）改的就是這幾個遊戲設定值
+-- （永恆 1.60.1 介面原始碼 Blizzard_SettingsDefinitions_Frame\Mainline\
+-- CombatOverrides.lua）：findYourselfModeOutline＝輪廓、findYourselfModeCircle
+-- ＝圓圈；一個勾同時開關這兩個（＝設定頁的「圓圈和輪廓」）。有任何一種開著
+-- findYourselfAnywhere 要開（不然只在團隊／戰場才出現）；設定頁另外開的
+-- 「圖示」不動它。值是遊戲自己存的；改完通知設定頁那個下拉選單。
+-----------------------------------------------------------------------------
+local OUTLINE, CIRCLE, ANYWHERE = "findYourselfModeOutline", "findYourselfModeCircle", "findYourselfAnywhere"
+local outlinePending = {}   -- 戰鬥中改不了：name -> "0"/"1"，戰鬥結束再改
+local outlineFrame = CreateFrame("Frame")
+local refreshPanel          -- 下面定義
+
+local function cvarOn(name)
+    local ok, v = pcall(GetCVar, name)
+    return ok and v ~= nil and v ~= "0" and v ~= ""
+end
+
+local function modeOn(name)
+    local p = outlinePending[name]
+    if p then return p == "1" end
+    return cvarOn(name)
+end
+
+local function outlineOn()   -- 勾著＝外框和圈圈都開
+    return modeOn(OUTLINE) and modeOn(CIRCLE)
+end
+
+local function outlineModeOff()   -- 圖形設定的「描邊模式」關著：輪廓看不到
+    local ok, v = pcall(GetCVar, "graphicsOutlineMode")
+    return ok and v == "0"
+end
+
+local function trySetCVar(name, value)
+    local ok, res = pcall(SetCVar, name, value)
+    if ok and res ~= false then
+        outlinePending[name] = nil
+        return true
+    end
+    outlinePending[name] = value
+    outlineFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+    return false
+end
+
+local function notifySelfHighlight()
+    if Settings and Settings.NotifyUpdate then pcall(Settings.NotifyUpdate, "PROXY_SELF_HIGHLIGHT") end
+end
+
+local function setOutline(want)   -- want：true 開、false 關、nil 切換；回傳開了沒
+    if want == nil then want = not outlineOn() end
+    local v = want and "1" or "0"
+    local ok = trySetCVar(OUTLINE, v)
+    ok = trySetCVar(CIRCLE, v) and ok
+    local any = want or cvarOn("findYourselfModeIcon")
+    ok = trySetCVar(ANYWHERE, any and "1" or "0") and ok
+    if not ok then say("戰鬥中改不了人物外框＋圈圈，戰鬥結束後自動套用。") end
+    notifySelfHighlight()
+    if refreshPanel then refreshPanel() end
+    return want
+end
+
+outlineFrame:SetScript("OnEvent", function(self)
+    local left = false
+    for name, value in pairs(outlinePending) do
+        local ok, res = pcall(SetCVar, name, value)
+        if ok and res ~= false then outlinePending[name] = nil else left = true end
+    end
+    if not left then self:UnregisterEvent("PLAYER_REGEN_ENABLED") end
+    notifySelfHighlight()
+    if refreshPanel then refreshPanel() end
+end)
 
 -----------------------------------------------------------------------------
 -- 7. 開關視窗（魔獸風格）：/字型、小地圖按鈕、小地圖旁的插件選單
@@ -782,6 +856,7 @@ local function wowCheck(parent, y, title, desc)
     d:SetPoint("TOPLEFT", t, "BOTTOMLEFT", 0, -3)
     d:SetJustifyH("LEFT")
     d:SetText(desc)
+    c.desc = d
     return c
 end
 
@@ -793,20 +868,33 @@ local function updateMinimapShown()
     if hide then minimapButton:Hide() else minimapButton:Show() end
 end
 
-local function refreshPanel()
+local OUTLINE_DESC = "人物外圍黃色外框＋腳下黃色圈圈，只有你自己看得到（遊戲內建的自身醒目標示）"
+refreshPanel = function()
     if not panel then return end
     panel.font:SetChecked(NowarSansSwitchDB == nil or NowarSansSwitchDB.on ~= false)
     panel.s2t:SetChecked(s2tOn)
+    panel.outline:SetChecked(outlineOn())
+    if outlineModeOff() then
+        panel.outline.desc:SetText("|cffff5050圖形設定的「描邊模式」是關的：外框看不到（圈圈看得到）|r")
+    else
+        panel.outline.desc:SetText(OUTLINE_DESC)
+    end
     panel.mm:SetChecked(not (NowarSansSwitchDB and NowarSansSwitchDB.mmHide))
 end
 
 local function showPanel()
     if not panel then
-        local f = dialogFrame("NowarSansSwitchPanel", 380, 250)
+        local f = dialogFrame("NowarSansSwitchPanel", 400, 296)
         f.title:SetText("有愛黑體切換")
         f.font = wowCheck(f, -36, "有愛黑體", "整個遊戲（包含插件）的字換成有愛黑體")
         f.s2t = wowCheck(f, -82, "簡體字轉繁體", "插件裡的簡體字自動換成繁體（台灣用字）")
-        f.mm = wowCheck(f, -128, "顯示小地圖按鈕", "OneForAll 開了「收集小地圖按鈕」的話會收進它的列裡")
+        f.outline = wowCheck(f, -128, "人物外框＋腳下圈圈（自己亮亮的）", OUTLINE_DESC)
+        f.mm = wowCheck(f, -174, "顯示小地圖按鈕", "OneForAll 開了「收集小地圖按鈕」的話會收進它的列裡")
+        f.outline:SetScript("OnClick", function(self)
+            setOutline(self:GetChecked() and true or false)
+        end)
+        f:RegisterEvent("CVAR_UPDATE")   -- 在遊戲設定頁改了也跟著變
+        f:SetScript("OnEvent", function() if f:IsShown() then refreshPanel() end end)
         f.font:SetScript("OnClick", function(self)
             local want = self:GetChecked() and true or false
             refreshPanel()   -- 先照目前狀態畫回來；真的切換會重新載入介面
@@ -883,8 +971,9 @@ local function createMinimapButton()
     b:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:AddLine("有愛黑體切換", 1, 0.82, 0)
-        GameTooltip:AddLine(("有愛黑體：%s　簡轉繁：%s"):format(
-            (NowarSansSwitchDB == nil or NowarSansSwitchDB.on ~= false) and "開" or "關", s2tOn and "開" or "關"), 1, 1, 1)
+        GameTooltip:AddLine(("有愛黑體：%s　簡轉繁：%s　外框＋圈圈：%s"):format(
+            (NowarSansSwitchDB == nil or NowarSansSwitchDB.on ~= false) and "開" or "關", s2tOn and "開" or "關",
+            outlineOn() and "開" or "關"), 1, 1, 1)
         GameTooltip:AddLine("左鍵：開關視窗", 0.8, 0.8, 0.8)
         GameTooltip:AddLine("右鍵：字型測試", 0.8, 0.8, 0.8)
         GameTooltip:AddLine("拖曳：沿著小地圖移動", 0.8, 0.8, 0.8)
@@ -979,6 +1068,8 @@ SlashCmdList.NOWARSANSSWITCH = function(msg)
         showPanel()
     elseif msg == "簡轉繁" or msg == "繁體" or msg == "s2t" then
         setS2T(nil)
+    elseif msg == "輪廓" or msg == "亮" or msg == "outline" then
+        say(setOutline(nil) and "人物外框＋圈圈：開。" or "人物外框＋圈圈：關。")
     elseif msg == "狀態" or msg == "status" or msg == "?" then
         status()
     elseif msg == "測試" or msg == "test" then

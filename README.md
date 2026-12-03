@@ -4,7 +4,7 @@
 
 | 資料夾 | 插件 | 做什麼 |
 |---|---|---|
-| `AAA_NowarSansSwitch` | 有愛黑體切換 | 整個遊戲（包含插件）的字換成有愛黑體；插件裡的簡體字轉繁體（台灣用字）；小地圖「字」圓鈕開關 |
+| `AAA_NowarSansSwitch` | 有愛黑體切換 | 整個遊戲（包含插件）的字換成有愛黑體；插件裡的簡體字轉繁體（台灣用字）；「人物外框＋腳下圈圈（自己亮亮的）」一個勾：遊戲內建的自身醒目標示，只有自己看得到；小地圖「字」圓鈕開關 |
 | `OneForAll_zhTW` | OneForAll 繁體中文包 | 把 OneForAll 的介面、地城、任務、物品名稱換成繁體中文（要先裝 OneForAll） |
 | `QuestieZoneOnly` | Questie 只顯示這一區 | Questie 任務追蹤只列你所在區域的任務，標題旁 [只看這區] 切換（要先裝 Questie） |
 | `!Details_zhTW` | Details! 繁體中文 | Details!（傷害統計）的介面翻成繁體中文，我們自己翻的；不改 Details! 本體（要先裝 Details!） |
