@@ -27,6 +27,10 @@ end
 -- 1. 字型檔
 -----------------------------------------------------------------------------
 local TW_FILES = { "blei00d", "bHEI00M", "bHEI01B", "bKAI00M", "arheiuhk_bd" }
+-- 1.7.0：這 5 個檔裡面是同一套字（字數、字形、行高都一樣，只有檔案裡寫的名字不同），
+-- 以前 5 個都讀＝遊戲要讀 5 次一模一樣的字型。現在只讀 blei00d，5 種用途都指到它。
+-- （另外 4 個檔先留在資料夾裡、不讀，要不要刪等確定沒問題再說。）
+local LOAD_FILES = { "blei00d" }
 local ROLE_NAME = { blei00d = "主要介面", bHEI00M = "提示框", bHEI01B = "聊天", bKAI00M = "傷害數字", arheiuhk_bd = "聊天、頭像" }
 
 -- 遊戲字型檔名（小寫、不含副檔名）→ 換成哪一個有愛黑體檔
@@ -59,7 +63,7 @@ preHost:SetAlpha(0.01)
 preHost:Show()
 local PRE = {}             -- 角色 → { fs, path, exists, res }
 
-for _, name in ipairs(TW_FILES) do
+for _, name in ipairs(LOAD_FILES) do
     local path = FONTS .. name .. ".ttf"
     local fs = preHost:CreateFontString(nil, "OVERLAY")
     OWN[fs] = true
@@ -72,7 +76,7 @@ for _, name in ipairs(TW_FILES) do
 end
 ready = PRE.blei00d.exists
 for _, name in ipairs(TW_FILES) do
-    REAL[name] = PRE[name].exists and PRE[name].path or PRE.blei00d.path
+    REAL[name] = PRE.blei00d.path   -- 5 種用途都用同一個檔（1.7.0）
 end
 
 local function isPreLoaded(name)
@@ -81,7 +85,7 @@ local function isPreLoaded(name)
 end
 
 local function allLoaded()
-    for _, name in ipairs(TW_FILES) do
+    for _, name in ipairs(LOAD_FILES) do
         if PRE[name].exists and not isPreLoaded(name) then return false end
     end
     return ready
@@ -431,8 +435,16 @@ local function onLoaded()
     if loaded then return end
     loaded = true
     loadedAt = (GetTime and GetTime() or 0) - T0
+    -- 1.7.0：每次讀字型花多久記下來（最近 10 次），/字型 狀態 看得到，也拿來比快了多少
+    local prev
+    if type(NowarSansSwitchDB) == "table" then
+        NowarSansSwitchDB.loadLog = type(NowarSansSwitchDB.loadLog) == "table" and NowarSansSwitchDB.loadLog or {}
+        prev = NowarSansSwitchDB.loadLog[1]
+        table.insert(NowarSansSwitchDB.loadLog, 1, { sec = loadedAt, date = date and date("%m-%d %H:%M") or "", files = #LOAD_FILES })
+        while #NowarSansSwitchDB.loadLog > 10 do table.remove(NowarSansSwitchDB.loadLog) end
+    end
     -- 還沒讀好的檔先用主要介面那個代替（直接設給字的，那個檔讀好後會自己換上）
-    for _, name in ipairs(TW_FILES) do
+    for _, name in ipairs(LOAD_FILES) do
         if name ~= "blei00d" and not isPreLoaded(name) then REAL[name] = REAL.blei00d end
     end
     if not enabled then return end
@@ -442,7 +454,8 @@ local function onLoaded()
         fullPass()
         C_Timer.After(3, fullPass)
         if loadedAt > 1 then
-            say(("有愛黑體已經換上（遊戲花了 %.1f 秒讀字型）。頭上名字、傷害數字要回角色選擇畫面再登入才會換。"):format(loadedAt))
+            local before = prev and prev.sec and (" ；上次 %.1f 秒"):format(prev.sec) or ""
+            say(("有愛黑體已經換上（遊戲花了 %.1f 秒讀字型%s）。頭上名字、傷害數字要回角色選擇畫面再登入才會換。"):format(loadedAt, before))
         end
     end
 end
@@ -455,7 +468,7 @@ local function reprobe(force)
     local now = GetTime and GetTime() or 0
     if not force and lastProbe and now - lastProbe < 2 then return end
     lastProbe = now
-    for _, name in ipairs(TW_FILES) do
+    for _, name in ipairs(LOAD_FILES) do
         local rec = PRE[name]
         if rec.exists and not isPreLoaded(name) then
             busy = true
@@ -609,7 +622,7 @@ local function showTestWindow()
             return fs
         end
         label("有愛黑體切換：字型測試（拖曳可以移動）", 16, -12, 16, 1, 0.82, 0)
-        label("第 0 行是遊戲原本的字；第 1～4 行是有愛黑體。字形不一樣、而且沒有方框，就代表讀到了。", 16, -36, 12, 0.8, 0.8, 0.8)
+        label("第 0 行是遊戲原本的字；第 1～4 行是有愛黑體（4 種用途都用同一個檔）。字形不一樣、而且沒有方框，就代表讀到了。", 16, -36, 12, 0.8, 0.8, 0.8)
 
         local rows = { { label = "0. 遊戲原本的字", path = BASELINE } }
         for i, name in ipairs({ "blei00d", "bHEI00M", "bHEI01B", "bKAI00M" }) do
@@ -715,12 +728,18 @@ local function status()
     say(("狀態：%s｜字型：%s｜換了 %d 個字型物件、%d 個文字"):format(
         enabled and "開（有愛黑體）" or "關（遊戲原本的字）", state, count.objects, count.strings))
     local parts = {}
-    for _, name in ipairs(TW_FILES) do
+    for _, name in ipairs(LOAD_FILES) do
         local rec = PRE[name]
         local s = not rec.exists and "找不到" or (isPreLoaded(name) and "好" or "還沒")
-        parts[#parts + 1] = ROLE_NAME[name] .. "：" .. s
+        parts[#parts + 1] = name .. ".ttf：" .. s
     end
-    say("各檔：" .. table.concat(parts, "｜"))
+    say("字型檔：" .. table.concat(parts, "｜") .. "（主要介面、提示框、聊天、傷害數字、頭像 5 種都用這一個檔）")
+    local log = NowarSansSwitchDB and NowarSansSwitchDB.loadLog
+    if type(log) == "table" and #log > 0 then
+        local t = {}
+        for i = 1, math.min(5, #log) do t[#t + 1] = ("%.1f 秒"):format(log[i].sec or 0) end
+        say("最近幾次讀字型花的時間（新的在前）：" .. table.concat(t, "、"))
+    end
     say("簡體轉繁體：" .. (s2tOn and "開" or "關") .. "｜人物外框＋圈圈：" .. (outlineOn() and "開" or "關")
         .. (outlineModeOff() and "（描邊模式是關的，看不到）" or ""))
     say("指令：/字型（開關視窗）｜/字型 開、關（字型）｜/字型 簡轉繁（切換）｜/字型 輪廓（外框＋圈圈 切換）｜/字型 測試｜/字型 這裡")
