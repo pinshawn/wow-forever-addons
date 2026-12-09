@@ -78,7 +78,9 @@ end
 local function safeCall(fn, ...)
 	if type(fn) ~= "function" then return nil end
 	local ok, v = pcall(fn, ...)
-	if not ok or v == nil or issecret(v) then return nil end
+	-- 0.2.1: check for a secret before comparing; comparing a secret (even with nil)
+	-- is a Lua error (e.g. answers the game hides in battlegrounds).
+	if not ok or issecret(v) or v == nil then return nil end
 	return v
 end
 

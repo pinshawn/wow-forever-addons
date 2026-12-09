@@ -2,7 +2,7 @@
 ## Title: |cff66ccff副本任務怪標記|r
 ## Notes: 任務怪名條左邊畫骷髏：副本裡遊戲藏起怪的編號時問遊戲；野外 Polestar 沒標、Questie 說要打的也補上（有數字就加 3/8）。/任務怪 開關、/任務怪 野外 開關野外、/任務怪 測 看目標。
 ## Author: wow-forever-addons
-## Version: 0.2
+## Version: 0.2.1
 ## OptionalDeps: Questie, Polestar
 ## IconTexture: Interface\TargetingFrame\UI-RaidTargetingIcon_8
 ## SavedVariables: ForeverQuestMarkDB

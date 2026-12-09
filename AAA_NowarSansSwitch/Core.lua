@@ -154,6 +154,9 @@ local hasSimplified = ns.S2T_HasSimplified or function() return false end
 local convert = ns.ConvertS2T or function(s) return s end
 local function convertRegion(region, txt)   -- txt：SetText 傳進來的字（有就不用再讀一次）
     if not s2tOn or busy or OWN[region] then return end
+    -- 1.6.4：先看是不是遊戲保護的字（戰鬥、戰場裡遊戲會把一些名字、數字藏起來）。
+    -- 保護的字連「是不是空的」都不能比，一比就報錯，所以這行要排在最前面。
+    if issecretvalue and issecretvalue(txt) then return end
     if txt == nil then
         local ok, got = pcall(region.GetText, region)
         if not ok then return end
@@ -184,6 +187,7 @@ local function onSetText(self, text)   -- SetText：直接看傳進來的字（�
         seen[self] = true
         redirect(self, false)
     end
+    if issecretvalue and issecretvalue(text) then return end   -- 1.6.4：保護的字先跳過，不能拿來比
     if text ~= nil then convertRegion(self, text) end
 end
 local function onFontObject(self, fontObject)
