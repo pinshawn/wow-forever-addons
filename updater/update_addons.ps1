@@ -27,7 +27,11 @@
 # v1.3.11：作者網站版本清單（json-manifest，例：GearInsight）版本一樣、但清單上寫的資料夾你電腦少了（作者新加的資料夾，
 #       上次只裝了清單上舊的那幾個）→ 再裝一次同一版把它補上；下載裡本來就沒有的，同一版只試一次。
 
-$UpdaterVersion = '1.3.11'
+# v1.3.12：GitHub 發布版不再只看作者標的「最新」那一個：作者同一個倉庫也發別的東西（例：Polestar 12/14 發了
+#       桌面程式 Polestar Client 0.1.11，被標成最新，裡面沒有插件的 zip → 舊版寫「找不到下載檔」、插件停在 0.4.5.2）。
+#       改成看最近 30 個發布版，跳過草稿、測試版、標籤不符合 tagPattern、沒有插件下載檔的，挑版本號最大的那個。
+
+$UpdaterVersion = '1.3.12'
 $SelfPath = $MyInvocation.MyCommand.Path
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # 不顯示下載進度條（PowerShell 5.1 顯示進度條會慢很多）
@@ -535,14 +539,38 @@ function Get-NotesSafe([scriptblock]$sb) {
 # ---------------------------------------------------------------------------
 # 三種來源
 # ---------------------------------------------------------------------------
+# v1.3.12：挑「有插件下載檔」的發布版（不只看作者標的最新：同一個倉庫可能也發別的程式）
+# 最近 30 版裡：跳過草稿、測試版、標籤不符合 tagPattern 的、沒有符合 asset 的檔；剩下的挑版本號最大的（一樣大挑比較新發的）。
+# 列表讀不到才退回去看「最新」那一個。-> @{ Rel; Asset }（都找不到時 Asset 是 $null，Rel 是最新那一個，畫面才有標籤可寫）
+function Get-ReleaseWithAsset($entry) {
+    $best = $null; $bestAsset = $null; $bestVer = $null
+    try {
+        $raw = Get-Json "https://api.github.com/repos/$($entry.repo)/releases?per_page=30"
+        foreach ($r in @($raw | ForEach-Object { $_ })) {
+            if ($r.draft -or $r.prerelease) { continue }
+            $t = [string]$r.tag_name
+            if ($entry.tagPattern -and $t -notmatch [string]$entry.tagPattern) { continue }
+            $a = @($r.assets | Where-Object { $_.name -match $entry.asset }) | Select-Object -First 1
+            if (-not $a) { continue }
+            $v = Get-Ver $t
+            if (-not $best -or ($v -and (-not $bestVer -or $v -gt $bestVer))) { $best = $r; $bestAsset = $a; $bestVer = $v }
+        }
+    } catch { }
+    if ($best) { return @{ Rel = $best; Asset = $bestAsset } }
+    $rel = Get-Json "https://api.github.com/repos/$($entry.repo)/releases/latest"
+    $a = @($rel.assets | Where-Object { $_.name -match $entry.asset }) | Select-Object -First 1
+    return @{ Rel = $rel; Asset = $a }
+}
+
 function Update-GitHubRelease($entry, $state) {
     $name = $entry.name
     $localStr = Get-LocalVersion $entry.folders[0]
-    $rel = Get-Json "https://api.github.com/repos/$($entry.repo)/releases/latest"
+    $pick = Get-ReleaseWithAsset $entry
+    $rel = $pick.Rel
     $tag = [string]$rel.tag_name
     $remoteVer = Get-Ver $tag
     $localVer = Get-Ver $localStr
-    $asset = @($rel.assets | Where-Object { $_.name -match $entry.asset }) | Select-Object -First 1
+    $asset = $pick.Asset
     if (-not $asset) { Add-Result $name $localStr $tag '找不到下載檔（作者改了檔名？）' 'Yellow'; return }
 
     $saved = $state.($entry.repo)
