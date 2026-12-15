@@ -335,6 +335,17 @@
         "ForeverQuestMark"
       ],
       "autoInstall": true
+    },
+    {
+      "name": "導路分工（有開 Polestar：地圖 Shift-點交給 Polestar、有地面軌跡，最短路徑改 Alt-點；沒開 Polestar：最短路徑照原本）",
+      "type": "github-branch",
+      "repo": "pinshawn/wow-forever-addons",
+      "branch": "main",
+      "toc": "ForeverGuideSplit/ForeverGuideSplit.toc",
+      "folders": [
+        "ForeverGuideSplit"
+      ],
+      "autoInstall": true
     }
   ]
 }
