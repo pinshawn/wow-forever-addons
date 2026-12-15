@@ -112,10 +112,59 @@ local function run()
     if polestar then trailOnce() end
 end
 
+-- 戰鬥中藏起地面軌跡（12/16 他：「那個路徑能不能戰鬥中的時候就把它關掉」）。
+-- Polestar 沒有這個選項（Polestar_GroundTrail\Render.lua：軌跡照指南的開關、不照戰鬥自動隱藏）。
+-- 軌跡畫在 PolestarUIParent 底下一個沒名字的框（Render.lua ensureGround → newOwner：框上有 stars、halos、ribbonBed、ribbonChev）。
+-- 戰鬥一開始把那個框調成全透明，戰鬥結束調回來；Polestar 自己不會改那個框的透明度，所以不會打架。不改任何設定、不洗聊天框。
+-- 軌跡框是第一次要畫時才做出來的：戰鬥中每秒再找一次。
+local hiddenFrame, ticker
+
+local function trailFrame()
+    local P = _G.PolestarUIParent
+    if not (P and P.GetChildren) then return end
+    for _, c in ipairs({ P:GetChildren() }) do
+        if type(c.stars) == "table" and type(c.halos) == "table" and type(c.ribbonBed) == "table" and type(c.ribbonChev) == "table" then
+            return c
+        end
+    end
+end
+
+local function combatOn()
+    local d = ForeverGuideSplitDB or {}
+    if d.combatHide == false then return end
+    local c = trailFrame()
+    if c then
+        c:SetAlpha(0)
+        hiddenFrame = c
+        if ticker then ticker:Cancel(); ticker = nil end
+    elseif not ticker and C_Timer.NewTicker then
+        ticker = C_Timer.NewTicker(1, function()
+            local c2 = trailFrame()
+            if c2 then c2:SetAlpha(0); hiddenFrame = c2; ticker:Cancel(); ticker = nil end
+        end)
+    end
+end
+
+local function combatOff()
+    if ticker then ticker:Cancel(); ticker = nil end
+    if hiddenFrame then hiddenFrame:SetAlpha(1); hiddenFrame = nil end
+end
+
 local f = CreateFrame("Frame")
 f:RegisterEvent("PLAYER_ENTERING_WORLD")
-f:SetScript("OnEvent", function(self)
-    self:UnregisterEvent("PLAYER_ENTERING_WORLD")
+f:RegisterEvent("PLAYER_REGEN_DISABLED")
+f:RegisterEvent("PLAYER_REGEN_ENABLED")
+local started = false
+f:SetScript("OnEvent", function(self, event)
+    if event == "PLAYER_REGEN_DISABLED" then
+        pcall(combatOn)
+        return
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        pcall(combatOff)
+        return
+    end
+    if started then return end
+    started = true
     C_Timer.After(3, function()
         local ok, err = pcall(run)
         if not ok then say("出錯了，沒有改任何設定：" .. tostring(err)) end
@@ -124,9 +173,18 @@ end)
 
 SLASH_FOREVERGUIDESPLIT1 = "/導路"
 SLASH_FOREVERGUIDESPLIT2 = "/guidesplit"
-SlashCmdList.FOREVERGUIDESPLIT = function()
+SlashCmdList.FOREVERGUIDESPLIT = function(msg)
+    ForeverGuideSplitDB = ForeverGuideSplitDB or {}
+    msg = (msg or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if msg == "戰鬥" or msg == "combat" then
+        ForeverGuideSplitDB.combatHide = (ForeverGuideSplitDB.combatHide == false)
+        say(ForeverGuideSplitDB.combatHide and "戰鬥中藏起地面軌跡：開" or "戰鬥中藏起地面軌跡：關（戰鬥中也照畫）")
+        if not ForeverGuideSplitDB.combatHide then pcall(combatOff) end
+        return
+    end
     local db = spfDB()
-    local d = ForeverGuideSplitDB or {}
+    local d = ForeverGuideSplitDB
+    say(("戰鬥中藏起地面軌跡：%s（/導路 戰鬥 切換）"):format(d.combatHide == false and "關" or "開"))
     say(("Polestar：%s；最短路徑：%s"):format(loaded("Polestar") and "有開" or "沒開", db and "有開" or "沒開"))
     if db then
         say(("最短路徑 規劃旅程的按鍵＝%s、放地圖標記就開旅程＝%s；導路分工%s"):format(
