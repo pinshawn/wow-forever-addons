@@ -2,7 +2,7 @@
 -- 有開 Polestar：最短路徑「規劃旅程的按鍵」改 Alt、「放地圖標記就開旅程」關 → 地圖 Shift-點、放標記都交給 Polestar（有地面軌跡）。
 -- 沒開 Polestar：換回這個人原本的兩個設定（記在 ForeverGuideSplitDB.saved）。
 -- 只在「Polestar 開／沒開」變了的那次登入才動 → 之後玩家自己在最短路徑設定改回 Shift，下次登入也不會被蓋掉。
--- 地面軌跡：第一次看到 Polestar 時打開一次（用 Polestar 自己的 /polestar trail on）；之後玩家自己關掉就不再動。
+-- 地面軌跡：第一次看到 Polestar 時打開一次（用 Polestar 自己的 /polestar trail on），外觀先填成 LOOK 那組；之後玩家自己關掉就不再動。
 -- 最短路徑的設定表＝全域 ShortestPathForeverDB（它的 Core.lua：ns.db = ShortestPathForeverDB；按鍵、標記都是用的時候才讀）。
 
 local ADDON = ...
@@ -60,11 +60,40 @@ local function restore(db)
     if #back > 0 then say("沒開 Polestar → 最短路徑換回原本的設定（Shift-點、放地圖標記都會開旅程）。") end
 end
 
+-- 地面軌跡的外觀（12/16 他說「調整成我現在的設定，我覺得這樣最好看」：他的 PolestarDB.settings.nav）
+-- Polestar 的預設：長度 30、大小 14、流動 0.7、高度 0（Nav/WorldTrail.lua W.DEFAULTS）。
+local LOOK = {
+    worldTrailLength = 80, worldTrailSize = 28, worldTrailFlow = 1, worldTrailLift = -2.2,
+}
+local CUSTOM_LOOK = {   -- 外觀選單「自訂」記的那一組（Polestar 自己存的樣子照抄）
+    groundLength = 80, intensity = 0.75, groundStyle = "sparkles", groundGap = 1.4, subtlety = 0.35,
+    groundFade = 0.5, color = "gold", speed = 1, groundAhead = 4.5, groundWidth = 2.6, size = 28,
+}
+
+-- 只填「還是預設（沒存值）」的：朋友自己調過的外觀不蓋掉。要在打開軌跡之前寫，打開時 Polestar 才會照這組畫。
+local function applyLook()
+    local root = type(PolestarDB) == "table" and PolestarDB.settings
+    if type(root) ~= "table" then return false end
+    if type(root.nav) ~= "table" then root.nav = {} end
+    local nav = root.nav
+    for k, v in pairs(LOOK) do
+        if nav[k] == nil then nav[k] = v end
+    end
+    local c = nav.worldTrailCustomLook
+    if type(c) ~= "table" or next(c) == nil then
+        local copy = {}
+        for k, v in pairs(CUSTOM_LOOK) do copy[k] = v end
+        nav.worldTrailCustomLook = copy
+    end
+    return true
+end
+
 local function trailOnce()
     if ForeverGuideSplitDB.trailDone then return end
     local fn = polestarSlash()
     if not fn then return end
     ForeverGuideSplitDB.trailDone = true
+    pcall(applyLook)
     local ok = pcall(fn, "trail on")
     if ok then say("第一次幫你打開 Polestar 的地面軌跡（不要的話打 /polestar trail off，之後不會再幫你開）。") end
 end
