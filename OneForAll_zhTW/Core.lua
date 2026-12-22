@@ -4,8 +4,10 @@
 --   2. 滑鼠提示框（GameTooltip / ItemRefTooltip）→ 加完一行後換掉那一行
 --   3. 聊天框裡 OneForAll 自己的訊息（開頭是「OneForAll:」）
 --   5. 「精簡綠色屬性」在繁中用戶端也能用（認官方繁中的「裝備：」句子）
+--   6. 遊戲「按鍵設定」裡 OneForAll 那一區的名稱
 -- 官方名稱（地城、首領、NPC、任務、物品、地名）來自遊戲用戶端資料與 Wowhead 繁中；其餘由譯者翻譯。
 local ADDON, ns = ...
+local VERSION = "0.4.0"
 
 local N = ns.N or {}
 local T = ns.T or {}
@@ -271,18 +273,30 @@ trCore = function(s, depth)
   return trText(s, depth)
 end
 
+-- 0.4.0：已經有中文、拿掉顏色碼和圖示代號後沒有英文字的行（別的插件寫在提示框裡的）不用翻
+local function hasEnglish(s)
+  if strfind(s, "|", 1, true) then
+    s = strgsub(s, "|c%x%x%x%x%x%x%x%x", "")
+    s = strgsub(s, "|T.-|t", "")
+    s = strgsub(s, "|A.-|a", "")
+  end
+  return strfind(s, "%a%a") ~= nil
+end
+
 local function Tr(s)
   if type(s) ~= "string" or issecret(s) then return s end
   if s == "" or not strfind(s, "%a") then return s end
   local c = cache[s]
   if c then return c end
+  if hasCJK(s) and not hasEnglish(s) then return s end
   local ok, r = pcall(trCore, s, 0)
   if not ok or type(r) ~= "string" then r = s end
   cacheN = cacheN + 1
   if cacheN > 20000 then cache = {}; cacheN = 0 end
   cache[s] = r
   -- 記下沒翻到的英文（給作者補翻譯用；/ofazh log 可以關）
-  if r == s and ns.logMissing and strfind(s, "%a%a%a") then
+  -- 0.4.0：已經有中文的行不記（以前 400 格都被別的插件的中文提示占滿，真的沒翻到的記不進來）
+  if r == s and ns.logMissing and strfind(s, "%a%a%a") and not hasCJK(s) then
     local db = OneForAll_zhTW_DB
     if type(db) == "table" then
       db.missing = db.missing or {}
@@ -573,6 +587,20 @@ local function hookShortStats()
   end
 end
 
+-- 6. 遊戲「按鍵設定」裡的名稱（OneForAll 登入時把英文放進 BINDING_NAME_ONEFORALL_…）
+local BINDINGS = { "TAB_DUNGEONS", "TAB_ARMORY", "TAB_PROFESSIONS", "TAB_QOL", "TAB_TALENTS", "TAB_BOOKS", "TAB_PETS", "TAB_SETTINGS",
+  "SKILLUP", "GUIDE", "PROFIT", "CRAFTLIST", "GAMES", "TOGGLECHAT" }
+local function fixBindings()
+  for i = 1, #BINDINGS do
+    local k = "BINDING_NAME_ONEFORALL_" .. BINDINGS[i]
+    local v = _G[k]
+    if type(v) == "string" then
+      local tr = Tr(v)
+      if tr ~= v then _G[k] = tr end
+    end
+  end
+end
+
 hookOneForAll()
 
 local ev = CreateFrame("Frame")
@@ -583,7 +611,9 @@ ev:SetScript("OnEvent", function(self, event, name)
     if name == "OneForAll" then hookOneForAll() end
     if name == ADDON then
       if type(OneForAll_zhTW_DB) ~= "table" then OneForAll_zhTW_DB = {} end
-      ns.logMissing = OneForAll_zhTW_DB.log ~= false
+      local db = OneForAll_zhTW_DB
+      if db.v ~= VERSION then db.v, db.missing, db.missingN = VERSION, nil, 0 end -- 換新版：重新記沒翻到的
+      ns.logMissing = db.log ~= false
     end
     return
   end
@@ -592,6 +622,7 @@ ev:SetScript("OnEvent", function(self, event, name)
   hookTooltip(ItemRefTooltip)
   hookShortStats()
   wrapChat(DEFAULT_CHAT_FRAME)
+  fixBindings()
   if C_Timer and C_Timer.After then
     C_Timer.After(3, scanNamed)
     C_Timer.After(15, scanNamed)
