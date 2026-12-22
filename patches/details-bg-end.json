@@ -1,0 +1,31 @@
+{
+ "format": 2,
+ "id": "details-bg-end",
+ "name": "Details!：戰場結束時不再報錯（整場沒打到架、或中途重新載入過介面）",
+ "file": "Interface\\AddOns\\Details\\core\\parser_nocleu1.lua",
+ "marker": "[修正 details-bg-end v1]",
+ "made": "2026-12-23",
+ "forVersion": "Details! 主線 6d02270（12-21）",
+ "why": "讀程式找到、模擬重現的。戰場（競技場）結束那一下，Details 會去拿「最後一場戰鬥」的編號、算最後一段打了多久，但沒想到兩種情況：(1) 從進遊戲到結束都沒打到架＝一場戰鬥都沒有；(2) 中途重新載入過介面，開始時間沒記到。遇到就報一次錯。作者在同一個檔的別的地方有寫「沒有就用 0」，這裡漏了。",
+ "note": "補丁裡不放原作者的程式碼：位置用那兩行的 SHA-256 認，只加我們自己的兩行。作者改了那兩行就整個不補、檔案不動。",
+ "edits": [
+  {
+   "kind": "insertBefore",
+   "lines": [
+    "9a989fcdadb3240af5c2e9ab6a47d0debec453c0480350936e8bb092132f4b9b"
+   ],
+   "count": 1,
+   "text": "        if #pvpLastStateChange < 2 then pvpLastStateChange[1] = 0; pvpLastStateChange[2] = nil end -- [修正 details-bg-end v1] 沒記到開始時間（中途重新載入過）：這一段就不算\n",
+   "why": "開始時間沒記到就不算時間"
+  },
+  {
+   "kind": "insertAfter",
+   "lines": [
+    "beb4e3bcf23c9ec187c1513962f0d5b5a79fbf1c1235cdaea3743639b7eaa29e"
+   ],
+   "count": 1,
+   "text": "        if #allSegments == 0 then allSegments = {{sessionID = 0}} end -- [修正 details-bg-end v1] 一場戰鬥都沒有：編號用 0（跟作者別處一樣）\n",
+   "why": "沒有任何戰鬥時編號用 0"
+  }
+ ]
+}

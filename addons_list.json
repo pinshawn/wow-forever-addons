@@ -108,6 +108,12 @@
       "name": "GearInsight 團本頁「任務分配」：右鍵互換、全本換人不再報錯",
       "url": "https://raw.githubusercontent.com/pinshawn/wow-forever-addons/main/patches/gi-raidswap-say.json",
       "sha256": "4079a104ff86edafbd947451bd52ff202265a4b90b9d7089b4d88a146dca03c0"
+    },
+    {
+      "id": "details-bg-end",
+      "name": "Details!：戰場結束時不再報錯（整場沒打到架、或中途重新載入過介面）",
+      "url": "https://raw.githubusercontent.com/pinshawn/wow-forever-addons/main/patches/details-bg-end.json",
+      "sha256": "7dcbfe6a8f2e2ca5d4fb5d13e17d3f9170de6be5b830d7084acb4c7ed9475104"
     }
   ],
   "addons": [

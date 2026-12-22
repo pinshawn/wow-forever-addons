@@ -30,3 +30,4 @@
 | df-routestyle-nil | 無限副本手冊（Core/MapUI.lua） | 副本地圖的「路線」選單按「路線樣式」會報錯：叫到一個寫在下面才宣告的函式。樣式有存，但地圖不會馬上重畫。補丁加一行：先借到那個函式。 |
 | df-darkmoon-rep | 無限副本手冊 探索模組（DungeonsForeverExplore/Core/ExploreDarkmoon.lua） | 打開「探索 → 暗月馬戲團」那一頁，遊戲查不到你的暗月聲望時會改叫一個永恆沒有的舊函式，一叫就報錯。補丁加一行：沒有舊函式就當 0。 |
 | gi-raidswap-say | GearInsight 團本頁（GearInsight_Forever_Raid/RaidAssignUI.lua） | 「任務分配」裡右鍵點名字互換、按「全本換人」會報錯：叫到一個寫在下面才宣告的函式。互換有做，但畫面不更新、也沒有提示。補丁加一行：先有一個同樣用途的函式。 |
+| details-bg-end | Details!（core/parser_nocleu1.lua） | 戰場結束那一下，如果整場都沒打到架、或中途重新載入過介面，Details 會報一次錯（拿不到最後一場戰鬥的編號、沒記到開始時間）。補丁加兩行：沒有就用 0。 |
