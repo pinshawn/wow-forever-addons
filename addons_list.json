@@ -2,15 +2,16 @@
   "說明": "插件自動更新（v1.3 起）每次都會先讀這份清單：這裡新加的插件會自己加進每個人的更新清單；跟本機 addons.json 同一個主資料夾的，用這裡的寫法。type：github-release＝作者在 GitHub 發布版本；github-branch＝作者把每一版放在 GitHub 分支（看 .toc 的版本號）；json-manifest＝作者自己網站公布的版本清單（有版本號、下載網址、檢查碼）；manual＝只在 CurseForge，要自己按下載，下載好再雙擊一次會從「下載」資料夾自動裝；own＝自己做的，不檢查。autoInstall＝沒裝也幫你裝；needs＝要先有哪個插件才裝。github-source＝作者 GitHub 只有原始碼的（例：Details）：從作者 GitHub 下載原始碼自己組裝（搬附加資料夾、填版本號），不經過 CurseForge。github-tag＝作者每一版在 GitHub 打版本標籤（例：ProcDoc）：照最新的標籤下載、填版本號（v1.3.8 起）。optional＝給要的人用的：installMissing 也不會自己裝，自己先放一次之後才幫你更新（v1.3.8 起）。 folderPrefix＝一包很多資料夾、名字同一個開頭的（例：Polestar_）：下載裡這個開頭的資料夾全部一起裝、一起更新，作者拿掉的搬到備份（v1.3.10 起）。want（寫在自己的 addons.json）＝optional 的插件想要的話寫進來，沒裝也會幫你裝（v1.3.10 起）。",
   "notice": "",
   "updater": {
-    "version": "1.3.12",
+    "version": "1.3.13",
     "files": [
       {
         "path": "插件更新/update_addons.ps1",
         "url": "https://raw.githubusercontent.com/pinshawn/wow-forever-addons/main/updater/update_addons.ps1",
-        "sha256": "9def0bdb1fb99983971ef8aab3d7df1684eeeabe44244e54f150a3fdc1d06dbd"
+        "sha256": "a8d4ffb9062886e47f55fde8c47854df45184fa6aedeb63375cc9b03ff91b1e0"
       }
     ],
     "notes": [
+      "v1.3.13：無限副本手冊作者把「任務搜尋」換成新的「搜尋」模組，舊版更新程式不會裝新的——現在會自己補上，舊模組搬到「插件備份」；以後作者加模組也會自己裝；補丁的舊原檔只留最近 5 次",
       "v1.3.12：Polestar 停在 0.4.5.2 修好了——作者同一個地方也發桌面程式（Polestar Client），被標成「最新」，舊版只看最新那一個就找不到插件檔；現在看最近 30 版、挑有插件檔的最大版本",
       "v1.3.10：一包很多資料夾、每版會增減的插件（例：Polestar）也能自己更新——作者新加的資料夾自己裝上、作者拿掉的舊資料夾搬到「插件備份」；清單上標 optional 的插件，想要的人在 addons.json 寫 \"want\": [\"插件主資料夾名\"] 就會幫你裝",
       "v1.3.9：自己整理舊版——插件更新 裡的「舊版_…」收進一個「舊版」資料夾；舊的更新程式只留最近 2 版、插件備份只留最近 5 次，更早的丟資源回收桶（還能還原）；留幾版、幾次可以在 addons.json 改（keepUpdaterVersions、keepBackups）",
@@ -43,18 +44,6 @@
       "retired": true
     },
     {
-      "id": "ofa-map-taint-showonmap",
-      "name": "OneForAll：「在地圖上顯示」不自己開地圖、換地圖（戰鬥中按 M 開地圖不再被擋）",
-      "url": "https://raw.githubusercontent.com/pinshawn/wow-forever-addons/main/patches/ofa-map-taint-showonmap.json",
-      "sha256": "e38bfb806ff8312bf8207bcb67a0f56e4bc62e4c094e53ad56e833566d4e1f72"
-    },
-    {
-      "id": "ofa-map-taint-landmarks",
-      "name": "OneForAll：點地圖上的區域出口不自己換地圖，改成提示（戰鬥中按 M 開地圖不再被擋）",
-      "url": "https://raw.githubusercontent.com/pinshawn/wow-forever-addons/main/patches/ofa-map-taint-landmarks.json",
-      "sha256": "bed27a9f2ed76764de421c54a255ed178d516e3c62e147fabfa020cabd54a4b6"
-    },
-    {
       "id": "ofa-map-taint-questlog",
       "name": "OneForAll：地城頁的任務按鈕不自己開任務日誌，改成選好＋提示按 L（戰鬥中按 M 開地圖不再被擋）",
       "url": "https://raw.githubusercontent.com/pinshawn/wow-forever-addons/main/patches/ofa-map-taint-questlog.json",
@@ -71,6 +60,12 @@
       "name": "OneForAll：地城地圖的「世界地圖」按鈕不自己開世界地圖，改成提示按 L（戰鬥中按 M 開地圖不再被擋）",
       "url": "https://raw.githubusercontent.com/pinshawn/wow-forever-addons/main/patches/ofa-map-taint-dungeonmap.json",
       "sha256": "126d1d6496fae058509fc42b33d7ca6765b91adea1bd497ca497192763de6212"
+    },
+    {
+      "id": "ofa-tracker-marks-combat",
+      "name": "OneForAll：地城追蹤器在戰鬥中收起來時不去動標記列（不再跳「介面功能因插件而失效」）",
+      "url": "https://raw.githubusercontent.com/pinshawn/wow-forever-addons/main/patches/ofa-tracker-marks-combat.json",
+      "sha256": "7b0f516a34714958f6bc92ae6fdc10606258e7ea3410e4c681640c00f3a74445"
     },
     {
       "id": "polestar-zhtw-plus-texts",
@@ -132,7 +127,7 @@
       ]
     },
     {
-      "name": "DungeonsForever（無限副本手冊，9 個模組）",
+      "name": "DungeonsForever（無限副本手冊）",
       "type": "github-branch",
       "repo": "ayuanbro/DungeonsForever",
       "branch": "master",
@@ -146,6 +141,10 @@
         "DungeonsForeverProf",
         "DungeonsForeverPvP",
         "DungeonsForeverSpell",
+        "DungeonsForeverSearch"
+      ],
+      "folderPrefix": "DungeonsForever",
+      "removedFolders": [
         "DungeonsForeverQuest"
       ]
     },

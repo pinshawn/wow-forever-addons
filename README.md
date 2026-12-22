@@ -6,7 +6,7 @@
 |---|---|---|
 | `AAA_NowarSansSwitch` | 有愛黑體切換 | 整個遊戲（包含插件）的字換成有愛黑體；插件裡的簡體字轉繁體（台灣用字）；「人物外框＋腳下圈圈（自己亮亮的）」一個勾：遊戲內建的自身醒目標示，只有自己看得到；小地圖「字」圓鈕開關 |
 | `OneForAll_zhTW` | OneForAll 繁體中文包 | 把 OneForAll 的介面、地城、任務、物品名稱換成繁體中文（要先裝 OneForAll） |
-| `QuestieZoneOnly` | Questie 只顯示這一區 | Questie 任務追蹤只列你所在區域的任務，標題旁 [只看這區] 切換（要先裝 Questie） |
+| `QuestieZoneOnly` | Questie 只顯示這一區 | Questie 任務追蹤標題旁一顆 [只看這區]：開關 Questie 自己的「只顯示目前區域的任務」；副本裡把它漏掉的任務補回來；任務清單進副本、進戰鬥不再自己收成一行（要先裝 Questie 12.18 以後的版本） |
 | `!Details_zhTW` | Details! 繁體中文 | Details!（傷害統計）的介面翻成繁體中文，我們自己翻的；不改 Details! 本體（要先裝 Details!） |
 | `ForeverLook` | 一鍵推薦外觀 | 在 Polestar 和 Questie 裡各放一套「推薦」設定，跟自己的設定一鍵切換（小地圖「推」圓鈕、/推薦）；自己的設定不會被改 |
 | `!PolestarPlus_zhTW` | Polestar 中文補充 | Polestar（練等指南）繁體中文包還沒翻到的句子先補上中文；作者有翻的一律用作者的，作者翻好後從這裡刪掉。要配兩個共用補丁（`polestar-zhtw-plus-texts`、`polestar-zhtw-plus-ui`，更新程式會自動補）；/pszh 看補了幾句（要先裝 Polestar） |
@@ -23,7 +23,8 @@
 - `needs`：要先有哪個插件才裝（例如「Questie 只顯示這一區」要先有 Questie）。
 - `optional`：給要的人用的別人的插件：沒裝的不會自己裝；想要的人在自己的 `addons.json` 寫 `"want": ["主資料夾名"]` 就會幫你裝（v1.3.10 起），或自己先放一次，之後就幫你更新。
 - `folderPrefix`：一包很多資料夾、名字同一個開頭的（例：Polestar 的 `Polestar_`）：下載裡這個開頭的資料夾全部一起裝、一起更新；作者拿掉的資料夾搬到「插件備份」；你自己另外放的同開頭資料夾（例：Polestar_Recorder）不會動（v1.3.10 起）。
-- `json-manifest` 的 `folders` 有寫、你電腦卻少了的資料夾（作者新加的，例：GearInsight 1.5 的 `GearInsight_Forever_Gate`）：版本一樣也會再裝一次同一版補上；下載裡本來就沒有的，同一版只試一次（v1.3.11 起）。
+- `json-manifest` 的 `folders` 有寫、你電腦卻少了的資料夾（作者新加的，例：GearInsight 1.5 的 `GearInsight_Forever_Gate`）：版本一樣也會再裝一次同一版補上；下載裡本來就沒有的，同一版只試一次（v1.3.11 起；`github-branch` 從 v1.3.13 起也一樣）。
+- `removedFolders`：作者已經拿掉、但你電腦還留著的舊資料夾（例：無限副本手冊的 `DungeonsForeverQuest`）：主插件有裝時搬到「插件備份」，不刪（v1.3.13 起）。
 - 換新版後，更新程式會列出各插件資料夾裡 `讀我.txt` 的「改版紀錄」中比本機新的那幾版。
 
 ## 手動安裝

@@ -1,0 +1,23 @@
+{
+ "format": 2,
+ "id": "ofa-tracker-marks-combat",
+ "name": "OneForAll：地城追蹤器在戰鬥中收起來時，不去動標記列（不再跳「介面功能因插件而失效」）",
+ "file": "Interface\\AddOns\\OneForAll\\UI\\RunTracker.lua",
+ "marker": "[修正 ofa-tracker-marks-combat v1]",
+ "made": "2026-12-22",
+ "forVersion": "OneForAll 6.19.1",
+ "why": "!BugGrabber 12/19 22:37 共 8 次：OneForAllTrackerMarks:Hide() 被擋（6.2.17 RunTracker.lua:1425；6.19.1 同一段還在）。標記列是遊戲保護的框（點了會放團隊標記），戰鬥中插件不能收；追蹤器在戰鬥中收起來時會去收它。打完以後作者自己的程式會收（脫離戰鬥時 hideTargets，或滑鼠離開 5 秒）。",
+ "note": "補丁裡不放原作者的程式碼：位置用那一行的 SHA-256 認，只寫我們加的幾個字。OneForAll 改了那一行就整個不補、檔案不動。",
+ "edits": [
+  {
+   "kind": "sub",
+   "lines": [
+    "8279ac4a01ad05210b69c0f32091a66199cf75f4c23d68860ad783cd27cae553"
+   ],
+   "count": 1,
+   "find": "if markPop then",
+   "repl": "if markPop and not inCombat() then --[[ [修正 ofa-tracker-marks-combat v1] ]]",
+   "why": "戰鬥中不收標記列"
+  }
+ ]
+}

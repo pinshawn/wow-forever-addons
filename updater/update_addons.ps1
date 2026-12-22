@@ -30,8 +30,12 @@
 # v1.3.12：GitHub 發布版不再只看作者標的「最新」那一個：作者同一個倉庫也發別的東西（例：Polestar 12/14 發了
 #       桌面程式 Polestar Client 0.1.11，被標成最新，裡面沒有插件的 zip → 舊版寫「找不到下載檔」、插件停在 0.4.5.2）。
 #       改成看最近 30 個發布版，跳過草稿、測試版、標籤不符合 tagPattern、沒有插件下載檔的，挑版本號最大的那個。
+# v1.3.13：作者放在 GitHub 分支的插件（github-branch，例：無限副本手冊）也跟 v1.3.11 一樣：版本一樣、但清單上寫的資料夾少了
+#       → 再裝一次同一版補上（作者 12/10 把「任務搜尋」換成新的一個模組 DungeonsForeverSearch）。
+#       清單可以寫 removedFolders（作者拿掉的舊資料夾，例：DungeonsForeverQuest）：還留在插件資料夾的搬到 插件備份，不刪。
+#       整理舊版也管 本機補丁\補之前的原檔：跟 插件備份 一樣只留最近 keepBackups 次（沒寫＝5），更早的丟資源回收桶。
 
-$UpdaterVersion = '1.3.12'
+$UpdaterVersion = '1.3.13'
 $SelfPath = $MyInvocation.MyCommand.Path
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # 不顯示下載進度條（PowerShell 5.1 顯示進度條會慢很多）
@@ -628,12 +632,17 @@ function Update-GitHubBranch($entry, $state) {
     if ($localStr -and -not $localVer) { Add-Result $name $localStr $remoteStr '看不懂本機的版本號，略過' 'Yellow'; return }
     $lack = @(Get-MissingDeps $entry.folders[0])
     $depKey = 'deps|' + $entry.repo + '/' + $entry.folders[0]
+    $less = @()
     if ($localVer -and $remoteVer -le $localVer) {
         if ($lack.Count -gt 0 -and [string]$state.$depKey -ne $remoteStr) {
             $state | Add-Member -NotePropertyName $depKey -NotePropertyValue $remoteStr -Force
             Say "  $name 少了它要的 $($lack -join '、')（沒有就開不起來），重新裝一次 $remoteStr 補上…" 'Yellow'
         } else {
-            Add-Result $name $localStr $remoteStr '已經是最新' 'DarkGray'; return
+            # v1.3.13：清單上的資料夾少了（作者新加的）→ 同一版再裝一次補上；下載裡本來就沒有的，同一版只試一次
+            $less = @(@($entry.folders) | Where-Object { $_ -and -not (Test-Path -LiteralPath (Join-Path $script:AddOns ([string]$_))) })
+            $lessKey = 'lack|' + $entry.folders[0]
+            if ($less.Count -eq 0 -or [string]$state.$lessKey -eq $remoteStr) { Add-Result $name $localStr $remoteStr '已經是最新' 'DarkGray'; return }
+            Say "  $name 少了 $($less -join '、')，再裝一次同一版補上…" 'Yellow'
         }
     }
 
@@ -653,6 +662,16 @@ function Update-GitHubBranch($entry, $state) {
     }
     $note = Install-Folders $entry $ex
     $state | Add-Member -NotePropertyName ($entry.repo + '/' + $entry.folders[0]) -NotePropertyValue @{ version = $remoteStr; updated = (Get-Date -Format 'yyyy-MM-dd HH:mm') } -Force
+    if ($less.Count -gt 0) {
+        $still = @($less | Where-Object { -not (Test-Path -LiteralPath (Join-Path $script:AddOns ([string]$_))) })
+        $got = @($less | Where-Object { $still -notcontains $_ })
+        if ($still.Count -gt 0) { $state | Add-Member -NotePropertyName ('lack|' + $entry.folders[0]) -NotePropertyValue $remoteStr -Force }
+        $word = '同一版再裝一次'
+        if ($got.Count -gt 0) { $word += "：補上了 $($got -join '、')" }
+        if ($still.Count -gt 0) { $word += "；作者的下載裡沒有 $($still -join '、')（這一版不再試）" }
+        Add-Result $name $localStr $remoteStr ($word + $note) 'Green'
+        return
+    }
     # 改了什麼：先看插件裡的說明檔，沒有再看 GitHub 的修改紀錄
     $notes = Get-NotesSafe { Get-NotesFromFolder (Join-Path $script:AddOns $entry.folders[0]) $localVer $remoteVer }
     if ($notes.Count -eq 0) { $notes = Get-NotesSafe { Get-CommitNotes $entry $branch $localStr } }
@@ -1178,7 +1197,7 @@ function Invoke-TidyOld($config) {
     $keepUp = Get-KeepCount $config.keepUpdaterVersions 2
     $keepBk = Get-KeepCount $config.keepBackups 5
     $oldRoot = Join-Path $Here '舊版'
-    $moved = @(); $binUp = @(); $binBk = @(); $fail = @()
+    $moved = @(); $binUp = @(); $binBk = @(); $binPt = @(); $fail = @()
     # 1. 「舊版_xxx」收進 舊版\xxx
     foreach ($d in @(Get-ChildItem -LiteralPath $Here -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '舊版_*' })) {
         $rest = $d.Name.Substring(3)
@@ -1216,10 +1235,23 @@ function Invoke-TidyOld($config) {
             catch { $fail += "插件備份\$($d.Name)（$($_.Exception.Message)）" }
         }
     }
+    # 4. 補丁補之前的原檔，也只留最近幾次（v1.3.13）
+    $ptRoot = Join-Path $Here '本機補丁\補之前的原檔'
+    if ($keepBk -gt 0 -and (Test-Path -LiteralPath $ptRoot)) {
+        $runs = @(Get-ChildItem -LiteralPath $ptRoot -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2}_\d{6}$' } | Sort-Object -Property Name -Descending)
+        for ($i = $keepBk; $i -lt $runs.Count; $i++) {
+            $d = $runs[$i]
+            if ($d.Name -eq $script:Stamp) { continue }
+            try { if (Remove-ToRecycleBin $d.FullName) { $binPt += $d.Name } else { $fail += "補之前的原檔\$($d.Name)（沒丟成功，原本的還在）" } }
+            catch { $fail += "補之前的原檔\$($d.Name)（$($_.Exception.Message)）" }
+        }
+    }
     $parts = @()
     if ($moved.Count -gt 0) { $parts += "收進 插件更新\舊版\：" + ($moved -join '、') }
     if ($binUp.Count -gt 0) { $parts += "舊的更新程式丟資源回收桶：" + ($binUp -join '、') + "（留最近 $keepUp 版）" }
     if ($binBk.Count -gt 0) { $parts += "插件備份丟資源回收桶 $($binBk.Count) 次：" + ($binBk -join '、') + "（留最近 $keepBk 次）" }
+    if ($binPt.Count -gt 0) { $parts += "補丁補之前的原檔丟資源回收桶 $($binPt.Count) 次（留最近 $keepBk 次）" }
     if ($fail.Count -gt 0) {
         Add-Result '整理舊版' '' '' ((@($parts) + ('沒整理到的（原本的沒動）：' + ($fail -join '、'))) -join '；') 'Yellow'
     } elseif ($parts.Count -gt 0) {
@@ -1382,6 +1414,24 @@ foreach ($entry in $entries) {
         if ($msg -match '403|rate limit') { $msg = 'GitHub 暫時限制查詢次數（每小時 60 次），等一小時再試' }
         elseif ($msg -match '無法解析|could not be resolved|無法連線|Unable to connect|timed out|逾時') { $msg = "連不上網路：$msg" }
         Add-Result $entry.name (Get-LocalVersion $entry.folders[0]) '' "失敗，沒有動到原本的：$msg" 'Red'
+    }
+}
+
+# v1.3.13：作者拿掉的舊資料夾（清單的 removedFolders）：主插件有裝、舊的還在 → 搬到 插件備份（不刪）
+foreach ($entry in $entries) {
+    if ($skip.ContainsKey(([string]$entry.folders[0]).ToLower()) -or -not (Test-Path -LiteralPath (Join-Path $script:AddOns $entry.folders[0]))) { continue }
+    foreach ($old in @($entry.removedFolders)) {
+        $old = [string]$old
+        if (-not $old -or $old -match '[\\/:*?"<>|]|^\.' -or @($entry.folders) -contains $old) { continue }
+        $od = Join-Path $script:AddOns $old
+        if (-not (Test-Path -LiteralPath $od)) { continue }
+        $rel = "插件備份\$($script:Stamp)\$($entry.folders[0])\作者拿掉的\$old"
+        try {
+            $bk = Join-Path $GameDir "插件備份\$($script:Stamp)\$($entry.folders[0])\作者拿掉的"
+            New-Item -ItemType Directory -Path $bk -Force | Out-Null
+            Move-Item -LiteralPath $od -Destination (Join-Path $bk $old)
+            Add-Result $old '' '' "作者已經拿掉這個（$($entry.name)），舊的搬到 $rel" 'Green'
+        } catch { Add-Result $old '' '' "作者已經拿掉這個，但搬不走（原本的還在）：$($_.Exception.Message)" 'Yellow' }
     }
 }
 
