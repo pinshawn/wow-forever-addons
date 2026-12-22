@@ -1,8 +1,9 @@
--- 無限副本手冊 補強 0.3.1（ForeverDFFix）
+-- 無限副本手冊 補強 0.3.2（ForeverDFFix）
 -- 手冊（DungeonsForever 專業模組）算不出升級路線、一步都沒排出來時，
 -- 畫面只寫「資料或價格不完整」，真正的原因清單只在「有步驟」時才顯示，所以永遠看不到。
 -- 這個插件只「讀」手冊算完的結果（DF_NS.ProfModule.autoSnapshot 那一份），
--- 把原因：①接在狀態那行後面（短的）②印在聊天框（每次算完一次）③存起來（/手冊原因 看全部）。
+-- 把原因：①接在狀態那行後面（短的）②印在聊天框（每次算完一次，/手冊原因 看全部）。
+-- 0.3.2：整份原因的紀錄（查問題用，五份約 600 KB，每次進遊戲都要讀）平常不存了，打 /手冊原因 錄 才存。
 -- 不改手冊的檔案（只在手冊算路線那一步外面包一層：檢查、需要時請它換個條件再算）。
 
 local ADDON = ...
@@ -233,7 +234,7 @@ local function shortReason(plan)
 end
 
 local function save(plan, slug)
-    if not DB then return end
+    if not DB or not DB.captureOn then return end
     local c = collect(plan)
     local rec = {
         t = now(), slug = slug, status = plan.status, feasible = plan.feasible,
@@ -1480,7 +1481,7 @@ SlashCmdList.FOREVERDFFIX = function(msg)
     if msg == "錄" or msg == "capture" then
         if DB then
             DB.captureOn = not DB.captureOn or nil
-            if not DB.captureOn then DB.capture = nil end
+            if not DB.captureOn then DB.capture, DB.history, DB.last = nil, nil, nil end
             say(DB.captureOn and "開始錄：之後每次「開始計算」都把手冊算路線的輸入存一份（/reload 後寫進存檔）。再打 /手冊原因 錄 關掉。"
                 or "不錄了，錄過的那份也清掉。")
         end
@@ -1522,7 +1523,7 @@ f:SetScript("OnEvent", function(_, event, name)
         DB = ForeverDFFixDB
         DB.v = 5
         DB.captureOff = nil
-        if not DB.captureOn then DB.capture = nil end   -- 0.1.2／0.2 錄的那份（很大）不留
+        if not DB.captureOn then DB.capture, DB.history, DB.last = nil, nil, nil end   -- 查問題用的那幾份（很大）不留
     end
     if not hooked then install() end
     if not hookedOC then hookOptimizer() end
