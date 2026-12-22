@@ -39,7 +39,8 @@ local LAYERS = { "nav.areas", "nav.goalAreas", "nav.hereAreas", "nav.spots", "na
 -- Kept from the player's own copy when the recommended look is written again:
 -- where they put things on their screen.
 local PS_KEEP = { { "nav", "arrowPos" }, { "ui", "pos" }, { "ui", "shown" } }
-local Q_KEEP = { "TrackerLocation", "TrackerHeight", "TrackerWidth", "ldbDisplayText",
+-- (trackerShowOnlyCurrentZoneQuests: the switch QuestieZoneOnly 1.2's [只看這區] button turns, 1.2.1)
+local Q_KEEP = { "TrackerLocation", "TrackerHeight", "TrackerWidth", "ldbDisplayText", "trackerShowOnlyCurrentZoneQuests",
 	"tutorialRejectInBattlegroundsDone", "tutorialShowRunesDone" }
 
 -- ForeverLookDB: { choice = "rec" | "own", version, prev = { polestar, questie = { [char] = profile }, questPOI },
