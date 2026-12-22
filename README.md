@@ -5,7 +5,7 @@
 | 資料夾 | 插件 | 做什麼 |
 |---|---|---|
 | `AAA_NowarSansSwitch` | 有愛黑體切換 | 整個遊戲（包含插件）的字換成有愛黑體；插件裡的簡體字轉繁體（台灣用字）；「人物外框＋腳下圈圈（自己亮亮的）」一個勾：遊戲內建的自身醒目標示，只有自己看得到；小地圖「字」圓鈕開關 |
-| `OneForAll_zhTW` | OneForAll 繁體中文包 | 把 OneForAll 的介面、地城、任務、物品名稱換成繁體中文（要先裝 OneForAll） |
+| `OneForAll_zhTW` | OneForAll 繁體中文包 | 把 OneForAll 的介面、地城、任務、物品名稱換成繁體中文；裝備提示的 BiS 跟 GearInsight 重複時，把 OneForAll 的關掉一次（要先裝 OneForAll） |
 | `QuestieZoneOnly` | Questie 只顯示這一區 | Questie 任務追蹤標題旁一顆 [只看這區]：開關 Questie 自己的「只顯示目前區域的任務」；副本裡把它漏掉的任務補回來；任務清單進副本、進戰鬥不再自己收成一行（要先裝 Questie 12.18 以後的版本） |
 | `!Details_zhTW` | Details! 繁體中文 | Details!（傷害統計）的介面翻成繁體中文，我們自己翻的；不改 Details! 本體（要先裝 Details!） |
 | `ForeverLook` | 一鍵推薦外觀 | 在 Polestar 和 Questie 裡各放一套「推薦」設定，跟自己的設定一鍵切換（小地圖「推」圓鈕、/推薦）；自己的設定不會被改 |

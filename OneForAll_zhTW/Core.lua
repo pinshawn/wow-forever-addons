@@ -5,9 +5,10 @@
 --   3. 聊天框裡 OneForAll 自己的訊息（開頭是「OneForAll:」）
 --   5. 「精簡綠色屬性」在繁中用戶端也能用（認官方繁中的「裝備：」句子）
 --   6. 遊戲「按鍵設定」裡 OneForAll 那一區的名稱
+--   7. 裝備提示的 BiS 跟 GearInsight 重複時，OneForAll 的關掉一次（這一項不是翻譯）
 -- 官方名稱（地城、首領、NPC、任務、物品、地名）來自遊戲用戶端資料與 Wowhead 繁中；其餘由譯者翻譯。
 local ADDON, ns = ...
-local VERSION = "0.4.0"
+local VERSION = "0.4.1"
 
 local N = ns.N or {}
 local T = ns.T or {}
@@ -601,6 +602,21 @@ local function fixBindings()
   end
 end
 
+-- 7. 裝備提示的 BiS（最佳裝備）：GearInsight 有開「60 級 BiS」那行時，OneForAll 的「BiS 清單」關掉一次，不要寫兩種。
+--    只動沒選過的（nil＝OneForAll 預設開）；自己勾過的照他的，關過一次之後再勾回來也不會再關。沒有 GearInsight 的不動。
+local function oneBisTip()
+  local db, q, gi = OneForAll_zhTW_DB, type(FLT) == "table" and FLT.QoL, _G.GearInsightForever
+  if type(db) ~= "table" or db.bisOnce or type(q) ~= "table" or not q.Get or not q.Set then return end
+  local saved = type(OneForAllDB) == "table" and OneForAllDB.qol
+  if type(saved) == "table" and saved.bisTip ~= nil then return end
+  if type(gi) ~= "table" or not gi.BisData or type(gi.db) ~= "table" or (type(gi.db.ui) == "table" and gi.db.ui.bisTip == false) then return end
+  if q.Get("bisTip") ~= true then return end -- 舊版 OneForAll 沒有這個功能
+  q.Set("bisTip", false)
+  if q.Get("bisTip") ~= false then return end
+  db.bisOnce = true
+  DEFAULT_CHAT_FRAME:AddMessage("|cff66ccffOneForAll 繁中包|r 裝備提示的 BiS 有兩種（GearInsight 也有一行），幫你把 OneForAll 的關掉了。要開回來：OneForAll → 生活便利 → 提示框 →「BiS 清單」，之後不會再關。")
+end
+
 hookOneForAll()
 
 local ev = CreateFrame("Frame")
@@ -623,6 +639,7 @@ ev:SetScript("OnEvent", function(self, event, name)
   hookShortStats()
   wrapChat(DEFAULT_CHAT_FRAME)
   fixBindings()
+  pcall(oneBisTip)
   if C_Timer and C_Timer.After then
     C_Timer.After(3, scanNamed)
     C_Timer.After(15, scanNamed)
