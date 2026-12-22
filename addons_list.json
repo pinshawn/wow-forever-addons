@@ -98,6 +98,12 @@
       "sha256": "14baf8cdfd79a7defd2842095933424803b6a857054fdeabeae1546c5b15525f"
     },
     {
+      "id": "df-darkmoon-rep",
+      "name": "無限副本手冊：打開「探索 → 暗月馬戲團」不再報錯（還沒有暗月聲望的角色）",
+      "url": "https://raw.githubusercontent.com/pinshawn/wow-forever-addons/main/patches/df-darkmoon-rep.json",
+      "sha256": "9fe936f3f9646329b6b242286383fda7d0d76ffed1669eb849c9aa31309827a9"
+    },
+    {
       "id": "gi-raidswap-say",
       "name": "GearInsight 團本頁「任務分配」：右鍵互換、全本換人不再報錯",
       "url": "https://raw.githubusercontent.com/pinshawn/wow-forever-addons/main/patches/gi-raidswap-say.json",

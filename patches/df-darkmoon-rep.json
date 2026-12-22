@@ -1,0 +1,22 @@
+{
+ "format": 2,
+ "id": "df-darkmoon-rep",
+ "name": "無限副本手冊：打開「探索 → 暗月馬戲團」不再報錯（還沒有暗月聲望的角色）",
+ "file": "Interface\\AddOns\\DungeonsForeverExplore\\Core\\ExploreDarkmoon.lua",
+ "marker": "[修正 df-darkmoon-rep v1]",
+ "made": "2026-12-23",
+ "forVersion": "DungeonsForever 2.2.76、2.2.77",
+ "why": "讀程式找到、模擬重現的。暗月那一頁要顯示你的暗月聲望：先問遊戲新的函式，遊戲說「查不到」時（官方文件寫這個函式可能是空的）改叫一個舊函式 GetFactionInfoByID，可是永恆沒有那個舊函式，一叫就報錯。",
+ "note": "補丁裡不放原作者的程式碼：位置用那一行的 SHA-256 認，只加我們自己的一行：沒有舊函式就當聲望是 0。作者改了那一行就整個不補、檔案不動。",
+ "edits": [
+  {
+   "kind": "insertBefore",
+   "lines": [
+    "6dcdc15deaf24d7bf65c00b78714ae73beab77c6ee63aac78f6af3e14a83764c"
+   ],
+   "count": 1,
+   "text": "    if not GetFactionInfoByID then return 0 end -- [修正 df-darkmoon-rep v1] 永恆沒有這個舊函式；遊戲查不到你的暗月聲望就當 0\n",
+   "why": "沒有舊函式就回 0"
+  }
+ ]
+}
