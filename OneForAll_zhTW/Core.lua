@@ -8,7 +8,7 @@
 --   7. 裝備提示的 BiS 跟 GearInsight 重複時，OneForAll 的關掉一次（這一項不是翻譯）
 -- 官方名稱（地城、首領、NPC、任務、物品、地名）來自遊戲用戶端資料與 Wowhead 繁中；其餘由譯者翻譯。
 local ADDON, ns = ...
-local VERSION = "0.4.1"
+local VERSION = "0.4.2"
 
 local N = ns.N or {}
 local T = ns.T or {}
@@ -451,20 +451,22 @@ local function hookTooltip(tt)
 end
 
 -- 3. 聊天框：只動 OneForAll 自己的訊息
+--    ⛔ 不可以換掉聊天框的 AddMessage（0.4.1 以前是這樣做的）：聊天框是遊戲自己的，換掉之後遊戲每印一行都會走進插件的程式，
+--    那一趟就算「被插件碰過」。戰場裡遊戲印完「幾名玩家加入戰場」接著要數那張名單，名單上的名字在戰場是保密的，
+--    碰過的不准數 → 每一格畫面報一次錯，一路報到離開戰場。
+--    現在只換 OneForAll 印訊息的那個函式「看到的聊天框」（那個函式自己的環境），遊戲的聊天框一個欄位都不寫。
 local PREFIX = "|cff66ccff"
-local function wrapChat(cf)
-  if type(cf) ~= "table" or cf.__ofazh or type(cf.AddMessage) ~= "function" then return end
-  cf.__ofazh = true
-  local orig = cf.AddMessage
-  cf.AddMessage = function(self, text, ...)
-    if type(text) == "string" and not issecret(text) and strsub(text, 1, 10) == PREFIX then
-      local a, b = strfind(text, ":|r ", 11, true)
-      if a and a < 60 then
-        text = strsub(text, 1, b) .. Tr(strsub(text, b + 1))
-      end
-    end
-    return orig(self, text, ...)
-  end
+local function trChat(text)
+  if type(text) ~= "string" or issecret(text) or strsub(text, 1, 10) ~= PREFIX then return text end
+  local a, b = strfind(text, ":|r ", 11, true)
+  if a and a < 60 then return strsub(text, 1, b) .. Tr(strsub(text, b + 1)) end
+  return text
+end
+local function hookMsg()
+  local f = type(FLT) == "table" and FLT.Msg
+  if type(f) ~= "function" or ns.msgHooked == f then return end
+  local box = { AddMessage = function(_, text, ...) return DEFAULT_CHAT_FRAME:AddMessage(trChat(text), ...) end }
+  if type(setfenv) == "function" and pcall(setfenv, f, setmetatable({ DEFAULT_CHAT_FRAME = box }, { __index = _G })) then ns.msgHooked = f end
 end
 
 -- 4. 很早就建立、沒經過 NewFS 的文字：登入後掃一次 OneForAll 的視窗
@@ -618,6 +620,7 @@ local function oneBisTip()
 end
 
 hookOneForAll()
+hookMsg()
 
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("ADDON_LOADED")
@@ -634,10 +637,10 @@ ev:SetScript("OnEvent", function(self, event, name)
     return
   end
   hookOneForAll()
+  hookMsg()
   hookTooltip(GameTooltip)
   hookTooltip(ItemRefTooltip)
   hookShortStats()
-  wrapChat(DEFAULT_CHAT_FRAME)
   fixBindings()
   pcall(oneBisTip)
   if C_Timer and C_Timer.After then
