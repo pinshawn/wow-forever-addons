@@ -1,0 +1,22 @@
+{
+ "format": 2,
+ "id": "gi-raidswap-say",
+ "name": "GearInsight 團本頁「任務分配」：右鍵互換、全本換人不再報錯",
+ "file": "Interface\\AddOns\\GearInsight_Forever_Raid\\RaidAssignUI.lua",
+ "marker": "[修正 gi-raidswap-say v1]",
+ "made": "2026-12-23",
+ "forVersion": "GearInsight 1.15.1",
+ "why": "讀程式找到、模擬重現的。團本頁「任務分配」裡，右鍵點名字互換、按「全本換人」時，叫到一個寫在它下面才宣告的函式（Lua 只認得上面寫過的），一按就報錯：互換有做，但畫面不會更新、也沒有提示。",
+ "note": "補丁裡不放原作者的程式碼：位置用那一行的 SHA-256 認，只加我們自己的一行：在用到之前先有一個「顯示提示＋更新畫面」的函式。作者改了那一行就整個不補、檔案不動。",
+ "edits": [
+  {
+   "kind": "insertBefore",
+   "lines": [
+    "2b5c0bcf772af87d8d35aa6c9e655d0b1ce425ec203587039864b728723686b6"
+   ],
+   "count": 1,
+   "text": "local function say(t) U.msg = t; if U.Refresh then U.Refresh() end end -- [修正 gi-raidswap-say v1] 作者那個在下面才宣告，這裡叫不到；先有一個：記下提示、更新畫面\n",
+   "why": "互換、全本換人用到的提示函式先宣告"
+  }
+ ]
+}

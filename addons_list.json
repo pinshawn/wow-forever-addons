@@ -90,6 +90,18 @@
       "name": "無限副本手冊：跟著專業路線走時，進副本、戰場不再一直報錯",
       "url": "https://raw.githubusercontent.com/pinshawn/wow-forever-addons/main/patches/df-profbid-secret.json",
       "sha256": "55708ed4a6fc883b55caf77844a39f70f920ff86bbc777714ef7d9cbebbb2808"
+    },
+    {
+      "id": "df-routestyle-nil",
+      "name": "無限副本手冊：副本地圖「路線」選單按「路線樣式」不再報錯",
+      "url": "https://raw.githubusercontent.com/pinshawn/wow-forever-addons/main/patches/df-routestyle-nil.json",
+      "sha256": "14baf8cdfd79a7defd2842095933424803b6a857054fdeabeae1546c5b15525f"
+    },
+    {
+      "id": "gi-raidswap-say",
+      "name": "GearInsight 團本頁「任務分配」：右鍵互換、全本換人不再報錯",
+      "url": "https://raw.githubusercontent.com/pinshawn/wow-forever-addons/main/patches/gi-raidswap-say.json",
+      "sha256": "4079a104ff86edafbd947451bd52ff202265a4b90b9d7089b4d88a146dca03c0"
     }
   ],
   "addons": [

@@ -1,0 +1,22 @@
+{
+ "format": 2,
+ "id": "df-routestyle-nil",
+ "name": "無限副本手冊：副本地圖「路線」選單按「路線樣式」不再報錯",
+ "file": "Interface\\AddOns\\DungeonsForever\\Core\\MapUI.lua",
+ "marker": "[修正 df-routestyle-nil v1]",
+ "made": "2026-12-23",
+ "forVersion": "DungeonsForever 2.2.76、2.2.77",
+ "why": "讀程式找到、模擬重現的。副本地圖的「路線」選單裡「路線樣式」那一項，叫到一個寫在它下面才宣告的函式（Lua 只認得上面寫過的），按下去就報錯：樣式有存起來，但地圖不會馬上重畫、選單也不會更新。",
+ "note": "補丁裡不放原作者的程式碼：位置用那一行的 SHA-256 認，只加我們自己的一行：先借作者放在模組裡的那一份來用。作者改了那一行就整個不補、檔案不動。",
+ "edits": [
+  {
+   "kind": "insertBefore",
+   "lines": [
+    "1fe5434250431ad26bc63df376e810b472fa8b7976063b019bdc9ceff86e5642"
+   ],
+   "count": 1,
+   "text": "            local resyncRouteAll = M.ResyncRouteAll or function() end -- [修正 df-routestyle-nil v1] 這個函式在下面才宣告，這裡叫不到；先借模組裡那一份\n",
+   "why": "「路線樣式」先借到重畫地圖的函式"
+  }
+ ]
+}
