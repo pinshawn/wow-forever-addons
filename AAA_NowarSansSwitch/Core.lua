@@ -718,6 +718,7 @@ local function setS2T(want)   -- 簡體轉繁體：true 開、false 關、nil �
     ReloadUI()
 end
 
+local outlineOn, outlineModeOff   -- 在下面第 6 節才寫；先在這裡宣告，/字型 狀態 才叫得到（1.6.3～1.7.1 沒宣告，打 /字型 狀態 會報錯）
 local function status()
     poll(true)   -- 剛好讀好了就馬上換上
     local state
@@ -770,11 +771,11 @@ local function modeOn(name)
     return cvarOn(name)
 end
 
-local function outlineOn()   -- 勾著＝外框和圈圈都開
+function outlineOn()   -- 勾著＝外框和圈圈都開
     return modeOn(OUTLINE) and modeOn(CIRCLE)
 end
 
-local function outlineModeOff()   -- 圖形設定的「描邊模式」關著：輪廓看不到
+function outlineModeOff()   -- 圖形設定的「描邊模式」關著：輪廓看不到
     local ok, v = pcall(GetCVar, "graphicsOutlineMode")
     return ok and v == "0"
 end
