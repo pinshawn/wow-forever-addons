@@ -2,7 +2,7 @@
 ## Title: |cff66ccff導路分工|r
 ## Notes: 有開 Polestar：地圖 Shift-點、放地圖標記交給 Polestar（有地面軌跡），最短路徑改 Alt-點；沒開 Polestar：最短路徑照原本。第一次看到 Polestar 時幫你打開地面軌跡。/導路 看狀態。
 ## Author: wow-forever-addons
-## Version: 0.2
+## Version: 0.4
 ## OptionalDeps: Polestar, ShortestPathForever
 ## IconTexture: Interface\Minimap\Tracking\FlightMaster
 ## SavedVariables: ForeverGuideSplitDB

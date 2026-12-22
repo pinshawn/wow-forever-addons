@@ -112,12 +112,20 @@ local function run()
     if polestar then trailOnce() end
 end
 
--- 戰鬥中藏起地面軌跡（12/16 他：「那個路徑能不能戰鬥中的時候就把它關掉」）。
+-- 戰鬥中站著打時藏起地面軌跡（12/16 他：「戰鬥中的時候就把它關掉」→ 05:18「移動被怪打 那個路徑就不見了 但我在任務地區打怪的時候
+-- 那東西一直出現就很煩」）：戰鬥中「停下來」超過 STILL 秒才藏；一開始移動（邊走邊被打）馬上顯示；離開戰鬥馬上顯示。
+-- 移動用 PLAYER_STARTED_MOVING／PLAYER_STOPPED_MOVING 事件判斷：戰鬥中速度、距離這些數字遊戲可能藏起來（Render.lua 182–187），事件照樣收得到。
 -- Polestar 沒有這個選項（Polestar_GroundTrail\Render.lua：軌跡照指南的開關、不照戰鬥自動隱藏）。
 -- 軌跡畫在 PolestarUIParent 底下一個沒名字的框（Render.lua ensureGround → newOwner：框上有 stars、halos、ribbonBed、ribbonChev）。
--- 戰鬥一開始把那個框調成全透明，戰鬥結束調回來；Polestar 自己不會改那個框的透明度，所以不會打架。不改任何設定、不洗聊天框。
--- 軌跡框是第一次要畫時才做出來的：戰鬥中每秒再找一次。
-local hiddenFrame, ticker
+-- 藏＝把那個框調成全透明；Polestar 自己不會改那個框的透明度，所以不會打架。不改任何設定、不洗聊天框。
+-- 軌跡框是第一次要畫時才做出來的：要藏但還找不到時每秒再找一次。
+local STILL = 0.6       -- 戰鬥中停下多久才藏
+local MOVE_SHOW = 1.0   -- 戰鬥中要連續走多久才回來（打怪時挪一下位置不會冒出來；0.3 版會一閃一閃，12/16 05:22 他說）
+local FADE = 0.25       -- 淡入、淡出要幾秒（不要一下有一下沒有）
+local inCombat, moving, movingSince, token = false, false, 0, 0
+local target, ticker = 1, nil
+local fader = CreateFrame("Frame")
+local fadeFrame
 
 local function trailFrame()
     local P = _G.PolestarUIParent
@@ -129,38 +137,81 @@ local function trailFrame()
     end
 end
 
-local function combatOn()
-    local d = ForeverGuideSplitDB or {}
-    if d.combatHide == false then return end
-    local c = trailFrame()
-    if c then
-        c:SetAlpha(0)
-        hiddenFrame = c
-        if ticker then ticker:Cancel(); ticker = nil end
-    elseif not ticker and C_Timer.NewTicker then
-        ticker = C_Timer.NewTicker(1, function()
-            local c2 = trailFrame()
-            if c2 then c2:SetAlpha(0); hiddenFrame = c2; ticker:Cancel(); ticker = nil end
-        end)
-    end
+local function stopTicker()
+    if ticker then ticker:Cancel(); ticker = nil end
 end
 
-local function combatOff()
-    if ticker then ticker:Cancel(); ticker = nil end
-    if hiddenFrame then hiddenFrame:SetAlpha(1); hiddenFrame = nil end
+-- 把軌跡框的透明度慢慢帶到 target（框還沒做出來：要藏的話每秒再找）
+local function fadeTo(t)
+    target = t
+    local c = fadeFrame or trailFrame()
+    if not c then
+        if t == 0 and not ticker and C_Timer.NewTicker then
+            ticker = C_Timer.NewTicker(1, function()
+                local c2 = trailFrame()
+                if c2 then stopTicker(); fadeFrame = c2; fadeTo(target) end
+            end)
+        end
+        return
+    end
+    stopTicker()
+    fadeFrame = c
+    fader:SetScript("OnUpdate", function(self, elapsed)
+        local a = fadeFrame:GetAlpha() or 1
+        local step = (elapsed or 0) / FADE
+        if a < target then a = math.min(target, a + step) else a = math.max(target, a - step) end
+        fadeFrame:SetAlpha(a)
+        if a == target then self:SetScript("OnUpdate", nil) end
+    end)
+end
+
+local function apply()
+    local d = ForeverGuideSplitDB or {}
+    if d.combatHide == false or not inCombat then fadeTo(1) return end
+    if not moving then fadeTo(0) return end
+    local walked = GetTime() - movingSince
+    if walked >= MOVE_SHOW - 0.05 then fadeTo(1) return end
+    -- 戰鬥中剛開始走：先維持原樣，走滿 MOVE_SHOW 秒再看一次
+    C_Timer.After(MOVE_SHOW - walked, function() if moving and inCombat then pcall(apply) end end)
+end
+
+local function later(sec)
+    token = token + 1
+    local mine = token
+    C_Timer.After(sec, function()
+        if mine == token then pcall(apply) end
+    end)
+end
+
+local function onEvent(event)
+    if event == "PLAYER_REGEN_DISABLED" then
+        inCombat = true
+        -- 一進戰鬥：站著的話等 STILL 秒再藏；在走的話照原樣（還是看得到）
+        if not moving then later(STILL) end
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        inCombat = false
+        token = token + 1
+        apply()
+    elseif event == "PLAYER_STARTED_MOVING" then
+        moving = true
+        movingSince = GetTime()
+        if inCombat then later(MOVE_SHOW) end
+    elseif event == "PLAYER_STOPPED_MOVING" then
+        moving = false
+        if inCombat then later(STILL) end
+    end
 end
 
 local f = CreateFrame("Frame")
 f:RegisterEvent("PLAYER_ENTERING_WORLD")
 f:RegisterEvent("PLAYER_REGEN_DISABLED")
 f:RegisterEvent("PLAYER_REGEN_ENABLED")
+f:RegisterEvent("PLAYER_STARTED_MOVING")
+f:RegisterEvent("PLAYER_STOPPED_MOVING")
 local started = false
 f:SetScript("OnEvent", function(self, event)
-    if event == "PLAYER_REGEN_DISABLED" then
-        pcall(combatOn)
-        return
-    elseif event == "PLAYER_REGEN_ENABLED" then
-        pcall(combatOff)
+    if event ~= "PLAYER_ENTERING_WORLD" then
+        pcall(onEvent, event)
         return
     end
     if started then return end
@@ -178,13 +229,13 @@ SlashCmdList.FOREVERGUIDESPLIT = function(msg)
     msg = (msg or ""):gsub("^%s+", ""):gsub("%s+$", "")
     if msg == "戰鬥" or msg == "combat" then
         ForeverGuideSplitDB.combatHide = (ForeverGuideSplitDB.combatHide == false)
-        say(ForeverGuideSplitDB.combatHide and "戰鬥中藏起地面軌跡：開" or "戰鬥中藏起地面軌跡：關（戰鬥中也照畫）")
-        if not ForeverGuideSplitDB.combatHide then pcall(combatOff) end
+        say(ForeverGuideSplitDB.combatHide and "戰鬥中站著打時藏起地面軌跡：開（邊走邊打照樣顯示）" or "戰鬥中藏起地面軌跡：關（戰鬥中也照畫）")
+        pcall(apply)
         return
     end
     local db = spfDB()
     local d = ForeverGuideSplitDB
-    say(("戰鬥中藏起地面軌跡：%s（/導路 戰鬥 切換）"):format(d.combatHide == false and "關" or "開"))
+    say(("戰鬥中站著打時藏起地面軌跡：%s（/導路 戰鬥 切換）"):format(d.combatHide == false and "關" or "開"))
     say(("Polestar：%s；最短路徑：%s"):format(loaded("Polestar") and "有開" or "沒開", db and "有開" or "沒開"))
     if db then
         say(("最短路徑 規劃旅程的按鍵＝%s、放地圖標記就開旅程＝%s；導路分工%s"):format(
