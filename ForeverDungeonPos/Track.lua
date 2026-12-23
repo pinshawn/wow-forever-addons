@@ -1,200 +1,85 @@
--- 用標點推出自己在副本的哪裡。
--- 標點釘在世界上不動 → 「我的位置 ＝ 標點的位置 − 標點離我多遠」。標點的位置只要知道一次，之後每一格都算得出來，不會越走越偏。
--- 這支只管算：什麼時候進副本、門在哪、要不要給手冊看，在 Core.lua。
+-- 我在哪。遊戲在副本裡不告訴插件，只能跟別人借：
+--   1 手冊自己的定位（遊戲 1.60.1 還能用；1.60.2 起遊戲把它靠的東西收回去）
+--   2 Twinmap：另外裝的程式，在遊戲外面看螢幕上的小地圖，認出你在哪，再傳回遊戲（人在隊伍裡它才傳，大約晚一兩秒）
+-- 試過、行不通：小地圖的標點。遊戲在副本裡一律說標點在 0, 0，自己點的也一樣（Forever Dungeon Routes 0.5.5 實測）。
 local _, ns = ...
 local Track = {}
 ns.Track = Track
 
-local RUN = 7            -- 跑步一秒 7 碼
-local WAIT = 0.6         -- 讀數突然跳很遠：等這麼久看是誰的原因再決定
-local OLD = 6            -- 記得前幾個標點的位置
-local sqrt, max, abs = math.sqrt, math.max, math.abs
+local LATE = 0.6   -- Twinmap 說的是大約幾秒前的位置（0～1.5 秒，往前推太多會衝過頭；0.6 是照手冊路線跑出來誤差最小的）
+local AHEAD = 9    -- 照剛剛走的方向最多先往前推幾碼
+local LOST = 40    -- 走了這麼多碼它還說同一個地方＝跟丟了
+local HOLD = 3     -- 它說不知道了：最後的地方先留幾秒
+local sqrt, min, abs = math.sqrt, math.min, math.abs
 
-local function far(ax, ay, bx, by) return sqrt((ax - bx) ^ 2 + (ay - by) ^ 2) end
-local off = { bad = 0, n = 0 }
+local map
+local fix                 -- Twinmap 最後說的：x, y, z；dx, dy＝往哪走；from＝它看到的那一刻總共走了幾碼；seen＝最後一次還這樣說
+local way, steps, noted   -- 進來到現在走了幾碼；最近 4 秒每 0.2 秒記一筆 { 時間, 走了幾碼 }
+local before = {}         -- 手冊的定位半秒前說的
 
-function Track.Reset(map)
-    Track.map = map
-    Track.px, Track.py, Track.src, Track.err = nil, nil, nil, nil  -- 標點的位置、怎麼知道的、可能差幾碼
-    Track.x, Track.y, Track.z, Track.t, Track.yaw = nil, nil, nil, nil, nil
-    Track.last, Track.wait, Track.doubt = nil, nil, nil
-    Track.rx, Track.ry = 0, 0                  -- 從進來到現在走了多少（換標點也接得起來）
-    Track.old, Track.jumps = {}, 0
-    Track.walk, Track.seen, Track.vx, Track.vy = 0, 0, 0, 0
-    Track.why, Track.zeros, Track.wrong = nil, 0, nil
-    off.x, off.y, off.bad, off.n = nil, nil, 0, 0
-end
-Track.Reset()
-
--- 不是走過去的（被復活、被召喚、閃現）：那一下標點沒換，是人換了地方
-function Track.Moved(now) Track.movedAt = now end
-function Track.Cast(now) Track.castAt = now end
-
--- 知道自己這一刻在哪：反推標點的位置
-function Track.Anchor(x, y, z, src, err)
-    local l = Track.last
-    if not l then return false end
-    Track.px, Track.py, Track.src, Track.err = x + l.dx, y + l.dy, src, err or 2
-    Track.x, Track.y, Track.t, Track.wait, Track.doubt = x, y, l.t, nil, nil
-    if z then Track.z = z end
-    ns.Ground.Begin(Track.map, x, y, z)
-    Track.z = ns.Ground.Height() or z or Track.z or 0
-    return true
+function Track.Reset(id)
+    map, fix, way, steps, noted, before = id, nil, 0, {}, -9, {}
 end
 
--- 知道「進來那一刻」在哪：加上到現在走的，就是現在的位置
-function Track.AnchorStart(x, y, z, src, err)
-    return Track.Anchor(x + Track.rx, y + Track.ry, z, src, err)
+-- Twinmap 傳回遊戲的東西放在它的存檔裡（here＝你在哪；alive＝程式還開著，每分鐘報一次電腦的時間）
+local function app()
+    local db = rawget(_G, "TwinmapForeverDB")
+    local parts = type(db) == "table" and type(db.inbox) == "table" and db.inbox.parts
+    if type(parts) ~= "table" then return end
+    local h, alive = parts.here, ns.Number(parts.alive)
+    if type(h) ~= "table" or ns.Number(h.i) ~= map or alive and abs(time() - alive) > 180 then return end
+    local x, y = ns.Number(h.x), ns.Number(h.y)
+    if x and y then return x, y, ns.Number(h.l) end
 end
 
-local function place(now, dx, dy)
-    local x, y = Track.px - dx, Track.py - dy
-    ns.Ground.Go(x, y)
-    Track.x, Track.y, Track.t = x, y, now
-    Track.z = ns.Ground.Height() or Track.z
+local function wayAt(t) -- 那時候總共走了幾碼
+    for i = #steps, 1, -1 do if steps[i][1] <= t then return steps[i][2] end end
+    return steps[1] and steps[1][2] or way
 end
 
--- 讀數跳了一大步，兩種可能：
---   甲 有人（或你自己）點了新的標點 → 人沒動，標點換了
---   乙 人被搬走（復活、召喚、閃現）→ 標點沒換
--- 另外還有「跳回上一個標點」（遠端視野、讀數閃一下）→ 用舊的那個
-local function settle(now)
-    local w = Track.wait
-    Track.wait = nil
-    if not w or not w.px then return end
-    local l = Track.last
-    local pick, px, py, pz = "甲", w.x + w.dx, w.y + w.dy, nil
-    for i = #Track.old, 1, -1 do
-        local o = Track.old[i]
-        if far(o.px - w.dx, o.py - w.dy, o.x, o.y) <= 3 then
-            pick, px, py, pz = "回", o.px, o.py, o.z
-            for k = #Track.old, i, -1 do Track.old[k] = nil end
-            break
-        end
-    end
-    if pick == "甲" then
-        local tele = Track.movedAt and Track.movedAt > w.t - 3
-        local blink = Track.castAt and w.size <= 45 and Track.castAt > w.t - 0.8 and Track.castAt < w.t + 0.3
-        local ok = ns.Ground.Stands(w.px - w.dx, w.py - w.dy)
-        if (tele or blink) and ok ~= false then
-            pick, px, py, pz = "乙", w.px, w.py, w.z
-        end
-    end
-    if pick ~= "乙" then
-        local o = Track.old
-        if pick == "甲" then
-            o[#o + 1] = { px = w.px, py = w.py, x = w.x, y = w.y, z = w.z }
-            if #o > OLD then table.remove(o, 1) end
-        end
-    end
-    -- 另一種可能留著：等一下發現人站在牆裡就換過去
-    local other
-    if pick == "甲" then other = { w.px, w.py } elseif pick == "乙" then other = { w.x + w.dx, w.y + w.dy } end
-    Track.doubt = other and { px = other[1], py = other[2], till = now + 60, bad = 0, good = 0, at = now } or nil
-    Track.px, Track.py = px, py
-    if l then
-        local x, y = px - l.dx, py - l.dy
-        if pick ~= "甲" then ns.Ground.Begin(Track.map, x, y, pz or Track.z) end
-        place(now, l.dx, l.dy)
-    end
-    ns.Log.Event(("跳 %.0f 碼 → %s"):format(w.size, pick))
-    if pick == "甲" and Track.OnMark then Track.OnMark(px, py) end -- 有人點了新的標點，在 px, py
-end
-
--- 起點是估的（手冊路線起點、上次登出的地方）→ 走一走發現一直站在牆裡，就承認不知道，不要亂畫
-local ROUGH = { route = true, only = true, saved = true, manual = true }
-local function sane()
-    if not ROUGH[Track.src] then return end
-    if off.x and far(Track.x, Track.y, off.x, off.y) < 3 then return end
-    off.x, off.y, off.n = Track.x, Track.y, off.n + 1
-    if ns.Ground.Stands(Track.x, Track.y) == false then off.bad = off.bad + 1 end
-    if off.n >= 12 then
-        if off.bad >= 7 then
-            ns.Log.Event(("起點估錯了（%s，12 次有 %d 次站在牆裡）"):format(Track.src, off.bad))
-            Track.px, Track.py, Track.x, Track.y, Track.t, Track.src, Track.wrong = nil, nil, nil, nil, nil, nil, true
-        end
-        off.n, off.bad = 0, 0
-    end
-end
-
--- 站的地方沒有地板、另一種可能卻一直有地板 → 換過去
-local function recheck(now)
-    local d = Track.doubt
-    if not d or not Track.last then return end
-    if now > d.till then Track.doubt = nil return end
-    if now - d.at < 0.5 or far(Track.x, Track.y, d.x or 0, d.y or 0) < 2 then return end
-    d.at, d.x, d.y = now, Track.x, Track.y
-    local mine = ns.Ground.Stands(Track.x, Track.y)
-    local his = ns.Ground.Stands(d.px - Track.last.dx, d.py - Track.last.dy)
-    if mine == nil or his == nil then return end
-    if mine == false and his then d.bad = d.bad + 1 elseif mine and his == false then d.good = d.good + 1 end
-    if d.good >= 3 then
-        Track.doubt = nil
-    elseif d.bad >= 4 and d.bad > 2 * d.good then
-        Track.px, Track.py, Track.doubt = d.px, d.py, nil
-        ns.Ground.Begin(Track.map, Track.px - Track.last.dx, Track.py - Track.last.dy, Track.z)
-        place(now, Track.last.dx, Track.last.dy)
-        ns.Log.Event("站到牆裡 → 換另一種")
-    end
-end
-
--- 每一格叫一次。speed＝遊戲說的現在速度（讀不到給 nil）
-function Track.Step(now, dt, speed)
-    local dx, dy, r, gx, gy = ns.Ping.Read()
-    if not dx then
-        Track.why = dy
-        return false
-    end
-    local l = Track.last
-    if gx == 0 and gy == 0 then -- 剛好 0：沒有標點（或標點被清掉）
-        Track.why, Track.zeros = "沒有標點", Track.zeros + 1
-        return false
-    end
-    Track.why, Track.zeros = nil, 0
-    if not l then
-        Track.last = { t = now, dx = dx, dy = dy, r = r }
-        return true
-    end
-    local gap = now - l.t
-    local mx, my = l.dx - dx, l.dy - dy          -- 標點不動的話，這就是人走的
-    local step = sqrt(mx * mx + my * my)
-    local allow = 2 + 1.6 * max(speed or 0, RUN) * gap
-    if step > allow then
-        Track.jumps = Track.jumps + 1
-        settle(now)
-        local x, y = Track.x, Track.y
-        local ax, ay = 0, 0
-        if gap < 0.5 then ax, ay = Track.vx * gap, Track.vy * gap end
-        Track.rx, Track.ry = Track.rx + ax, Track.ry + ay
-        if x then x, y = x + ax, y + ay end
-        Track.wait = { t = now, size = step, dx = dx, dy = dy, x = x, y = y, z = Track.z, px = Track.px, py = Track.py }
+-- 在副本裡每一格叫一次；v＝現在一秒走幾碼（戰鬥中遊戲可能不說）
+function Track.Step(now, el, v)
+    if not rawget(_G, "TwinmapForeverDB") then return end
+    way = way + (v or 0) * el
+    if now - noted < 0.2 then return end
+    noted = now
+    steps[#steps + 1] = { now, way }
+    if #steps > 20 then table.remove(steps, 1) end
+    local x, y, level = app()
+    if not x then
+        if fix and now - fix.seen > HOLD then fix = nil end
+    elseif fix and fix.x == x and fix.y == y then
+        fix.seen = now
     else
-        Track.seen = Track.seen + step
-        Track.rx, Track.ry = Track.rx + mx, Track.ry + my
-        if speed and gap < 1 then Track.walk = Track.walk + speed * gap end
-        if gap > 0 then
-            local k = gap > 0.2 and 1 or gap / 0.2
-            Track.vx, Track.vy = Track.vx + (mx / gap - Track.vx) * k, Track.vy + (my / gap - Track.vy) * k
-            if Track.vx ^ 2 + Track.vy ^ 2 > 4 then Track.yaw = math.atan2(Track.vy, Track.vx) end
-        end
+        local gone, dx, dy = fix and sqrt((x - fix.x) ^ 2 + (y - fix.y) ^ 2) or 99, 0, 0
+        if gone < 2 then dx, dy = fix.dx, fix.dy elseif gone < 60 then dx, dy = (x - fix.x) / gone, (y - fix.y) / gone end
+        local old = fix or {}
+        local z, miss = ns.Ground.Height(map, x, y, level, old.x, old.y, old.z, old.miss)
+        fix = { x = x, y = y, z = z, miss = miss, dx = dx, dy = dy, from = wayAt(now - LATE), seen = now }
     end
-    l.t, l.dx, l.dy, l.r = now, dx, dy, r
-    local w = Track.wait
-    if w then
-        if w.x then -- 等結果的時候先當「人沒被搬走」，照走的量畫
-            Track.x, Track.y, Track.t = w.x + w.dx - dx, w.y + w.dy - dy, now
-        end
-        if now - w.t >= WAIT then settle(now) end
-    elseif Track.px then
-        place(now, dx, dy)
-        recheck(now)
-        sane()
-    end
-    return true
 end
 
--- 走了多少（遊戲說的速度 × 時間）對上標點算出來的：1 左右＝讀得到、比例也對
-function Track.Ratio()
-    if Track.walk < 15 then return end
-    return Track.seen / Track.walk
+-- Twinmap 說的，加上之後走的：北, 西, 高, 往哪走（長度 1 的方向）。沒有＝nil
+function Track.App()
+    if not fix or way - fix.from > LOST then return end
+    local on = min(way - fix.from, AHEAD)
+    return fix.x + fix.dx * on, fix.y + fix.dy * on, fix.z, fix.dx, fix.dy
 end
+
+-- 給隊友的：北, 西, 高, 一秒往北幾碼, 一秒往西幾碼, 哪裡來的, 照這個方向最多推幾秒
+function Track.Place(now, v)
+    v = v or 0
+    local x, y, z, spread = ns.Ground.Truth()
+    if x and spread < 8 then
+        local ox, oy = before.x or x, before.y or y
+        local gone = sqrt((x - ox) ^ 2 + (y - oy) ^ 2)
+        if not before.t or now - before.t > 0.6 then before.x, before.y, before.t = x, y, now end
+        if v == 0 or gone < 0.7 then return x, y, z, 0, 0, "手冊" end
+        return x, y, z, (x - ox) / gone * v, (y - oy) / gone * v, "手冊" -- 方向看剛剛走的，快慢問遊戲
+    end
+    local dx, dy
+    x, y, z, dx, dy = Track.App()
+    if x then return x, y, z, dx * v, dy * v, "Twinmap", 0.5 end
+end
+
+Track.Reset()

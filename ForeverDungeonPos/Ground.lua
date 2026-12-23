@@ -1,11 +1,16 @@
--- 無限副本手冊的資料（只在遊戲裡讀，不抄進來）：地板有多高、地圖怎麼對、路線從哪開始、它自己的定位現在說在哪。
--- 沒裝手冊也能跑，只是高度會是 0。
+-- 無限副本手冊的東西（只在遊戲裡用，不抄進來）：地板多高、地圖怎麼對、它自己的定位說人在哪。沒裝手冊就都沒有。
 local _, ns = ...
 local Ground = {}
 ns.Ground = Ground
 
-local STEP, CLIMB, LOSE = 2, 3.5, 4   -- 一次最多走 2 碼看一次；一步最多上下 3.5 碼；連 4 次接不上就不算
-local abs, sqrt, max, ceil = math.abs, math.sqrt, math.max, math.ceil
+local STEP, CLIMB = 2, 3.5  -- 沿路每 2 碼看一次地板；一次最多上下 3.5 碼
+local abs, sqrt, min, max, ceil = math.abs, math.sqrt, math.min, math.max, math.ceil
+local secret = issecretvalue or function() return false end
+
+-- 遊戲會把某些數字「保密」（插件拿到也不能算）：不是普通的數字就當作沒有
+function ns.Number(v)
+    if not secret(v) and type(v) == "number" and v == v and v < math.huge and v > -math.huge then return v end
+end
 
 local function book()
     local df = rawget(_G, "DF_NS")
@@ -13,116 +18,74 @@ local function book()
 end
 Ground.Book = book
 
-local function floors(map)
+-- ===== 地板多高 =====
+local levels, flags = {}, {}
+local function floors(map, x, y) -- 這個地方每一層地板的高度放進 levels，回傳幾層；這個副本沒有資料＝nil
     local df = book()
     local g = df and df.Ground
-    if g and type(g.All) == "function" and type(g.Has) == "function" then
-        local ok, has = pcall(g.Has, map)
-        if ok and has then return g end
-    end
+    if not g or type(g.All) ~= "function" or type(g.Has) ~= "function" then return end
+    local ok, has = pcall(g.Has, map)
+    if not ok or not has then return end
+    local fine, n = pcall(g.All, map, x, y, levels, flags)
+    return fine and n or 0
 end
 
-local levels, flags = {}, {}
-local function all(g, map, x, y)
-    local ok, n = pcall(g.All, map, x, y, levels, flags)
-    return ok and n or 0
-end
-
--- 這裡站得了人嗎：true／false；沒有資料＝nil
-function Ground.Stands(x, y)
-    local g = floors(ns.Track.map)
-    if not g then return nil end
-    for _, o in ipairs({ { 0, 0 }, { 2, 0 }, { -2, 0 }, { 0, 2 }, { 0, -2 } }) do
-        if all(g, ns.Track.map, x + o[1], y + o[2]) > 0 then return true end
-    end
-    return false
-end
-
--- 高度：同一個地方可能好幾層。每一層都當成一種可能，跟著走，接不上的就丟掉。
-local ways, at = {}, {}
-
-function Ground.Begin(map, x, y, z)
-    ways, at = {}, { map = map, x = x, y = y }
-    local g = floors(map)
-    if not g then
-        if z then ways[1] = { z = z, miss = 0 } end
-        return
-    end
-    local n = all(g, map, x, y)
-    if n == 0 then n = all(g, map, x + 2, y) end
-    if n == 0 then n = all(g, map, x, y + 2) end
+local function nearest(n, z)
+    local best, gap
     for k = 1, n do
-        local h, fresh = levels[k], true
-        for _, w in ipairs(ways) do if abs(w.z - h) < 1.5 then fresh = false end end
-        if fresh then ways[#ways + 1] = { z = h, miss = 0, off = z and abs(h - z) or 0 } end
+        local off = abs(levels[k] - z)
+        if not gap or off < gap then best, gap = levels[k], off end
     end
-    if z then
-        table.sort(ways, function(a, b) return a.off < b.off end)
-        if ways[1] and ways[1].off <= CLIMB then ways = { ways[1] } end -- 知道高度：就是那一層
-        if not ways[1] then ways[1] = { z = z, miss = 0 } end
-    end
+    return best, gap
 end
 
-function Ground.Go(x, y)
-    if not at.x then return end
-    local dx, dy = x - at.x, y - at.y
-    local way = sqrt(dx * dx + dy * dy)
-    if way < 0.75 then return end
-    local g = floors(at.map)
-    if not g then at.x, at.y = x, y return end
-    if way > 60 then return Ground.Begin(at.map, x, y, Ground.Height()) end
-    local steps = max(1, ceil(way / STEP))
-    local falling = IsFalling and IsFalling()
+-- 沿路跟著地板從（x0, y0, z0）走到（x, y）：樓上樓下疊在一起也分得出來。走到的地方找不到差不多高的地板（位置差一點、落在牆裡）就先照舊；
+-- 連續 4 次都找不到（掉下去、坐電梯）才改用最近的那一層。回傳：多高、連續幾次找不到
+local AROUND = { { 0, 0 }, { 2, 0 }, { -2, 0 }, { 0, 2 }, { 0, -2 } }
+local function walk(map, x0, y0, z0, x, y, miss)
+    local z, steps = z0, max(1, ceil(sqrt((x - x0) ^ 2 + (y - y0) ^ 2) / STEP))
     for s = 1, steps do
-        local n = all(g, at.map, at.x + dx * s / steps, at.y + dy * s / steps)
-        for _, w in ipairs(ways) do
-            local best, gap
-            for k = 1, n do
-                local off = abs(levels[k] - w.z)
-                if not gap or off < gap then best, gap = levels[k], off end
-            end
-            if best and gap <= CLIMB then
-                w.z, w.miss = best, 0
-            else
-                w.miss = w.miss + 1
-                if best and w.miss >= LOSE then -- 掉下去、坐電梯：改到最近的那一層
-                    w.z, w.miss, w.lost = best, 0, (w.lost or 0) + 1
-                elseif falling then
-                    for k = 1, n do
-                        if levels[k] < w.z and (not w.fall or levels[k] > w.fall) then w.fall = levels[k] end
-                    end
-                    if w.fall then w.z, w.miss, w.fall = w.fall, 0, nil end
-                end
-            end
+        local best, gap = nearest(floors(map, x0 + (x - x0) * s / steps, y0 + (y - y0) * s / steps) or 0, z)
+        if best and gap <= CLIMB then z = best end
+    end
+    local near, off
+    for _, o in ipairs(AROUND) do
+        local best, gap = nearest(floors(map, x + o[1], y + o[2]) or 0, z)
+        if best and (not off or gap < off) then near, off = best, gap end
+    end
+    if near and (off <= 2 * CLIMB or miss >= 3) then return near, 0 end
+    return z, near and miss + 1 or miss
+end
+
+-- 這裡多高。知道上一個地方（x0, y0, z0）就從那裡走過去；不知道：離門口近的從門口走過去；
+-- 都沒有就看離手冊的哪個樣本點近，最後才用「第幾層」（0 起，Twinmap 會說）猜。
+local kept
+function Ground.Height(map, x, y, level, x0, y0, z0, miss)
+    if z0 and (x - x0) ^ 2 + (y - y0) ^ 2 < 3600 then return walk(map, x0, y0, z0, x, y, miss or 0) end
+    for _, d in ipairs(ns.Doors[map] or {}) do
+        if (x - d[1]) ^ 2 + (y - d[2]) ^ 2 < 3600 then return walk(map, d[1], d[2], d[3], x, y, 0) end
+    end
+    local n
+    for _, o in ipairs(AROUND) do
+        n = floors(map, x + o[1], y + o[2])
+        if n ~= 0 then break end
+    end
+    if not n or n == 0 then return z0 or 0, 0 end
+    local list = {}
+    for k = 1, n do list[k] = levels[k] end
+    table.sort(list)
+    for k = #list, 2, -1 do if list[k] - list[k - 1] < 1.5 then table.remove(list, k) end end
+    local best, gap
+    for _, s in ipairs(kept(book(), "mapZones", map) or {}) do
+        for _, h in ipairs(list) do
+            local d = s.x and s.y and s.z and (x - s.x) ^ 2 + (y - s.y) ^ 2 + 4 * (h - s.z) ^ 2
+            if d and d < 1600 and (not gap or d < gap) then best, gap = h, d end
         end
     end
-    at.x, at.y = x, y
-    if ways[2] then
-        table.sort(ways, function(a, b) return (a.lost or 0) < (b.lost or 0) end)
-        for k = #ways, 2, -1 do
-            local drop = (ways[k].lost or 0) > (ways[1].lost or 0)
-            for j = 1, k - 1 do if abs(ways[j].z - ways[k].z) < 1.5 then drop = true end end
-            if drop then table.remove(ways, k) end
-        end
-    end
+    return best or list[min((level or 0) + 1, #list)], 0
 end
 
-function Ground.Height()
-    return ways[1] and ways[1].z, #ways
-end
-
--- 手冊那張圖上的一點（0～1）→ 世界座標
-function Ground.FromPicture(slug, floor, px, py)
-    local df = book()
-    local get = df and df.MapCalib and df.MapCalib.Get
-    if type(get) ~= "function" then return end
-    local ok, m = pcall(get, slug, floor)
-    if not ok or type(m) ~= "table" or not m.a then return end
-    local det = m.a * m.e - m.b * m.d
-    if det == 0 then return end
-    return (m.e * (px - m.c) - m.b * (py - m.f)) / det, (-m.d * (px - m.c) + m.a * (py - m.f)) / det
-end
-
+-- ===== 地圖 =====
 -- 這張圖是不是這個副本的（血色修道院一個副本分四張圖）
 local owns = {}
 local function belongs(df, map, slug)
@@ -135,11 +98,25 @@ local function belongs(df, map, slug)
         local wings = df.SubzoneWing and df.SubzoneWing[map]
         for _, s in pairs(type(wings) == "table" and wings or {}) do own[s] = true end
     end
-    return own[slug]
+    return slug ~= nil and own[slug] or false
+end
+
+-- 這張圖是哪個副本的（人在外面打開副本地圖，也問得到裡面的隊友）
+local home = {}
+function Ground.MapOf(slug)
+    local df = book()
+    if not df or slug == nil then return end
+    if home[slug] == nil then
+        home[slug] = false
+        for _, list in ipairs({ df.InstanceMap and df.InstanceMap.inst or {}, df.SubzoneWing or {} }) do
+            for map in pairs(list) do if belongs(df, map, slug) then home[slug] = map end end
+        end
+    end
+    return home[slug] or nil
 end
 
 -- 手冊存檔裡的一張表（沒有就用它附的預設）
-local function kept(df, name, key)
+function kept(df, name, key)
     local db = rawget(_G, "DungeonsForeverDB")
     local a = type(db) == "table" and type(db[name]) == "table" and db[name][key]
     local b = type(df.MapDefaults) == "table" and type(df.MapDefaults[name]) == "table" and df.MapDefaults[name][key]
@@ -191,34 +168,57 @@ function Ground.IsMini(view)
     return ok and mini == true
 end
 
--- 沒有公開門口資料的副本：用手冊路線的起點（「入口」）估，差個 5～15 碼
-function Ground.RouteDoor(map)
-    local df = book()
-    local slug = df and df.InstanceMap and df.InstanceMap.inst and df.InstanceMap.inst[map]
-    local route = slug and df.DungeonRoute and df.DungeonRoute[slug]
-    if type(route) ~= "table" then return end
-    for floor = 1, 9 do
-        local list = route[floor]
-        for _, leg in ipairs(type(list) == "table" and list or {}) do
-            local from, p = leg.from, type(leg.pts) == "table" and leg.pts[1]
-            if type(from) == "string" and from:find("入口", 1, true) and p then
-                local x, y = Ground.FromPicture(slug, floor, p[1] / 100, p[2] / 100)
-                if x then return x, y end
-            end
-        end
-    end
-end
-
--- 手冊自己的定位（遊戲 1.60.1 以前還有）現在說在哪：拿來對答案
-function Ground.Truth()
+-- ===== 手冊自己的定位（遊戲 1.60.1 還有；1.60.2 把它靠的東西收回去） =====
+local function locator()
     local df = book()
     local L = df and df.PathLocator
-    if type(L) ~= "table" or type(L.Diag) ~= "function" or type(L.Get) ~= "function" then return end
+    if type(L) == "table" and type(L.Start) == "function" and type(L.Stop) == "function" and type(L.IsRunning) == "function"
+        and type(L.Diag) == "function" and type(L.Get) == "function" then return L, df end
+end
+
+-- 它現在說人在哪：北, 西, 高, 可能差幾碼。沒在跑、還沒把握＝nil
+function Ground.Truth()
+    local L = locator()
+    if not L then return end
     local ok, d = pcall(L.Diag)
     if not ok or type(d) ~= "table" or not d.running or not d.sure then return end
-    local pub = rawget(_G, "DungeonNavLocator")
-    if pub and pub.IsRunning and pub.IsRunning() then return end -- 問到的會是我們自己
-    local ok2, x, y, z, _, age, _, spread = pcall(L.Get)
-    x, y = ok2 and ns.Number(x), ok2 and ns.Number(y)
+    if ns.Nav and rawget(_G, "DungeonNavLocator") == ns.Nav and ns.Nav.IsRunning() then return end -- 問到的會是我們自己
+    local fine, x, y, z, _, age, _, spread = pcall(L.Get)
+    x, y = fine and ns.Number(x), fine and ns.Number(y)
     if x and y and (ns.Number(age) or 9) < 0.3 then return x, y, ns.Number(z) or 0, ns.Number(spread) or 99 end
+end
+
+-- 它只有自己的地圖開著才跑。隊友在看地圖、我的沒開 → 請它在背後跑一下（跑的時候任務那個菱形標記會先收起來，停了就還）。
+-- 回傳跑不起來的原因（號碼看 Team.lua 的 WHY），在跑＝nil
+local ours, triedAt, failed = false, -9, nil
+function Ground.Run(now, map, slug)
+    local L, df = locator()
+    if not L then return 1 end
+    if not (C_Navigation and C_Navigation.GetFrame) then return 2 end
+    if L.IsRunning() then return end
+    ours = false
+    if now - triedAt < 3 then return failed or 3 end
+    triedAt, failed = now, nil
+    local M, MC = df.MapModule, df.MapCalib
+    if type(M) ~= "table" or type(MC) ~= "table" or MC.NoLocate and MC.NoLocate[map] or MC.LocationEnabled and not MC.LocationEnabled() then return 3 end
+    -- 它用「手冊現在選著哪張圖」決定從哪裡開始找；我可能正停在別的副本那一頁 → 叫它開始的那一下換成這個副本的
+    local was = M.curId
+    local ok, own = pcall(MC.CurrentSlug or error)
+    M.curId = ok and belongs(df, map, own) and own or belongs(df, map, was) and was or belongs(df, map, slug) and slug or nil
+    local fine, started = pcall(L.Start, map)
+    M.curId = was
+    ours = fine and started == true
+    if ours then ns.Log.Event("背後定位：開始") return end
+    failed = 5
+    return failed
+end
+
+function Ground.Rest() -- 沒人在看了、開打了
+    if not ours then return end
+    local L, df = locator()
+    local MP = df and df.MapPlayer
+    if type(MP) == "table" and MP.ActiveView and MP.ActiveView() then return end -- 我自己正開著地圖：它還要用，關掉再停
+    ours = false
+    if L then pcall(L.Stop) end
+    ns.Log.Event("背後定位：停")
 end

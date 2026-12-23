@@ -1,14 +1,13 @@
 ## Interface: 16001, 16002
 ## Title: |cff66ccff副本定位|r
-## Notes: 無限副本手冊的副本地圖上：遊戲 1.60.2 之後照樣有「你」，也看得到隊友（隊友也要裝）。/副本定位 看狀態。
+## Notes: 無限副本手冊的副本地圖上看得到隊友在哪（隊友也要裝）。/副本定位 看狀態。
 ## Author: wow-forever-addons
-## Version: 0.2
+## Version: 0.3
 ## OptionalDeps: DungeonsForever
 ## IconTexture: Interface\Icons\INV_Misc_Map_01
 ## SavedVariables: ForeverDungeonPosDB
 
 Doors.lua
-Ping.lua
 Ground.lua
 Track.lua
 Log.lua

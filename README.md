@@ -14,7 +14,7 @@
 | `ForeverDFFix` | 無限副本手冊 補強 | 讓手冊「專業 → 升級」盡量排到目標（預設 300）：材料照整數次買會多要幾個、超過拍賣行數量時請它少用一點重排；中間材料（例：粗製磨刀石）「一部分自己做、一部分直接買」手冊排不出來時請它改成直接買；整段一次排不出來時一段一段接著排；真的排不到就在那行和聊天框寫出拍賣行還差哪些材料、差幾個。算不出來時把手冊藏起來的原因寫出來（含「沒有拍賣行全場掃描」要怎麼做；/手冊原因 看全部）。算一條路線的時間上限從 8 秒調到 30 秒。算完在背景試「聯合升級另一主專業」（例：有採礦就把礦熔成錠）和（排不到時）「排除的配方打開」，比較好才提醒，不改設定（/手冊原因 試算 關掉）。不改手冊的檔案；要先有手冊專業模組才裝 |
 | `ForeverQuestMark` | 副本任務怪標記 | 要打的任務怪，名條左邊標骷髏。副本裡：遊戲藏了怪的編號，Polestar／Questie 認不出來時，改問遊戲「這隻跟你的任務有沒有關」；這個副本的任務都做完就不標。野外：Polestar 沒標、但 Questie 說是你還沒做完的任務要的怪也補上（例：Polestar 每樣任務物品只記最常掉的 8 種怪、任務「要用不用交」的東西它不記），日誌有數字的加「3/5」；東西已經在包包、任務可以交了就不標；要開 Questie（/任務怪 野外 開關）。/任務怪 開關、/任務怪 測 看目標為什麼標或不標。不用 Polestar 也能用 |
 | `ForeverGuideSplit` | 導路分工 | 有開 Polestar 的人：地圖 Shift-點交給 Polestar（地面星星路徑），最短路徑改 Alt-點；沒開 Polestar 的人：最短路徑照原本。戰鬥中路徑先收起來 |
-| `ForeverDungeonPos` | 副本定位 | 無限副本手冊的副本地圖上看得到隊友（同隊、也裝這個插件的人；職業顏色的圓點＋名字），有人點小地圖標點也會亮一個圈。遊戲 1.60.2 之後手冊自己的定位不能用，它用小地圖的標點反推位置，地圖上照樣有「你」。不改手冊的檔案（要先裝無限副本手冊） |
+| `ForeverDungeonPos` | 副本定位 | 無限副本手冊的副本地圖上看得到隊友（同隊、也裝這個插件和手冊的人；職業顏色的圓點＋名字）。有人在看地圖才會算、才會傳。遊戲 1.60.2 起手冊自己的定位不能用，「你」和隊友的點會沒有；有另外開 Twinmap Forever 的人照樣有。不改手冊的檔案（要先裝無限副本手冊） |
 
 ## 線上清單 `addons_list.json`
 
@@ -37,7 +37,7 @@
 
 - 有愛黑體切換：字型是 Nowar Sans（有愛黑體）1.0.1 改成 TrueType 外框的版本，依 SIL Open Font License 1.1（`AAA_NowarSansSwitch/Fonts/LICENSE.txt`）散布；依授權，字型名稱改成「WCHei TW TT」，不使用原本的保留名稱。簡轉繁資料取自 OpenCC，Apache License 2.0（`AAA_NowarSansSwitch/OpenCC-LICENSE.txt`）。
 - OneForAll 繁體中文包、Questie 只顯示這一區、一鍵推薦外觀、拍賣場掃描、副本任務怪標記：GPL-3.0（各資料夾的 `LICENSE.txt`）。
-- 副本定位：GPL-3.0（`ForeverDungeonPos/LICENSE.txt`）；裡面的副本門口座標取自 CMaNGOS classic-db（GPL-3.0），永恆新副本的門外位置取自 Twinmap Forever（GPL-3.0，catubba/twinmap-forever）。無限副本手冊的地板和地圖資料只在遊戲裡讀，沒有放在這裡。
+- 副本定位：GPL-3.0（`ForeverDungeonPos/LICENSE.txt`）；裡面的副本門口座標取自 CMaNGOS classic-db（GPL-3.0）。無限副本手冊的地板和地圖資料、Twinmap Forever 的位置都只在遊戲裡讀，沒有放在這裡。
 - Polestar 中文補充：GPL-3.0（`!PolestarPlus_zhTW/LICENSE.txt`）；裡面是 Polestar（GPL-3.0，fitzforge/polestar）指南和介面句子的英文原句和我們的中文翻譯。
 - 拍賣場掃描的程式全部是我們自己寫的，不含無限副本手冊、EasyAuction、Auctionator 的程式碼（0.4 起不再提供 `EasyAuctionAPI`）。
 - Details! 繁體中文：中文翻譯是我們自己翻的，可以自由分享；檔案裡只有 Details! 字串的代號和我們的中文，沒有 Details! 的程式碼和英文原文（Details! 本體是作者 Tercioo 的作品，保留所有權利）。內附的 LibStub、AceLocale-3.0 來自 Ace3（BSD 式授權，`!Details_zhTW/Libs/Ace3-LICENSE.txt`）。
