@@ -76,6 +76,6 @@ function Log.Finish()
         r.door = { math.floor(x * 10 + 0.5) / 10, math.floor(y * 10 + 0.5) / 10, near, n } -- 近的幾次／全部幾次
     end
     r.gaps, r.dx, r.dy = nil, nil, nil
-    r.team = next(ns.Team.count) and ns.Team.count or nil -- 隊友：說了幾則、聽到幾則、被擋幾次、鎖住幾秒
+    r.team = ns.Team and next(ns.Team.count) and ns.Team.count or nil -- 隊友：說了幾則、聽到幾則、被擋幾次、鎖住幾秒
     return r
 end

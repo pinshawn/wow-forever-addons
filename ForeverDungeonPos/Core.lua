@@ -3,7 +3,9 @@
 -- 手冊的檔案一個字都不改；沒裝手冊就只是在旁邊算。
 -- 1.60.1（手冊自己的定位還能用）：預設只在旁邊算、跟手冊的比、記下來，不搶。
 local ADDON, ns = ...
-local Track, Ping, Ground, Log, Team = ns.Track, ns.Ping, ns.Ground, ns.Log, ns.Team
+local Track, Ping, Ground, Log = ns.Track, ns.Ping, ns.Ground, ns.Log
+-- 剛換上新版、遊戲還沒整個重開時，新加的檔可能還讀不到：先當作沒有隊友，其他照常
+local Team = ns.Team or setmetatable({ Status = function() return "整個重開遊戲之後才有" end }, { __index = function() return function() end end })
 ns.VERSION = C_AddOns.GetAddOnMetadata(ADDON, "Version") or "?"
 local BUILD = (select(2, GetBuildInfo()))
 
