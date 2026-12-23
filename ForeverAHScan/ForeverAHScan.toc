@@ -1,8 +1,8 @@
-## Interface: 16001
+## Interface: 16001, 16002
 ## Title: |cff66ccff拍賣場掃描（滑鼠提示拍賣價）|r
 ## Notes: 滑鼠指到物品顯示拍賣場最低價；價錢在無限副本手冊按「掃描行情」時順便讀，自己不去要清單。
 ## Author: wow-forever-addons
-## Version: 0.4
+## Version: 0.4.1
 ## IconTexture: Interface\Icons\INV_Misc_Coin_02
 ## SavedVariables: ForeverAHScanDB
 

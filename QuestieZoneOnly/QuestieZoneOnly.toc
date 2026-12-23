@@ -1,8 +1,8 @@
-## Interface: 16001
+## Interface: 16001, 16002
 ## Title: Questie |cff66ccff只顯示這一區|r
 ## Notes: 任務追蹤標題旁多一顆 [只看這區] 鈕：開關 Questie 自己的「只顯示目前區域的任務」；副本裡把它漏掉的任務補回來，任務清單進副本不再自己收起來。也可以打 /這區任務。
 ## Author: 只看這區
-## Version: 1.2
+## Version: 1.2.1
 ## Dependencies: Questie
 ## SavedVariables: QuestieZoneOnlyDB
 ## X-License: GPL-3.0-or-later

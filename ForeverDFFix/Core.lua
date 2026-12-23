@@ -1,4 +1,4 @@
--- 無限副本手冊 補強 0.3.2（ForeverDFFix）
+-- 無限副本手冊 補強 0.3.3（ForeverDFFix）
 -- 手冊（DungeonsForever 專業模組）算不出升級路線、一步都沒排出來時，
 -- 畫面只寫「資料或價格不完整」，真正的原因清單只在「有步驟」時才顯示，所以永遠看不到。
 -- 這個插件只「讀」手冊算完的結果（DF_NS.ProfModule.autoSnapshot 那一份），
