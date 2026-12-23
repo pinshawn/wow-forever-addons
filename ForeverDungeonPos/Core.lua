@@ -375,7 +375,8 @@ function on.ADDON_LOADED(name)
     f:UnregisterEvent("ADDON_LOADED")
     if type(ForeverDungeonPosDB) ~= "table" then ForeverDungeonPosDB = {} end
     db = ForeverDungeonPosDB
-    db.doors, db.last, db.runs, db.tests = db.doors or {}, db.last or {}, db.runs or {}, db.tests or 0
+    db.doors, db.last, db.runs = db.doors or {}, db.last or {}, db.runs or {}
+    db.tests = db.tests or 2 -- 前兩趟在聊天框報告讀不讀得到（只有幫忙試的人是 0；一般人直接安靜）
     db.mode = db.mode or "auto"
     ns.db = db
     if db.axes and db.axes.state == "fit" and db.axes.a then Ping.axes = db.axes end
