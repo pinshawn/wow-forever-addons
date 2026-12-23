@@ -129,9 +129,9 @@
     },
     {
       "id": "df-nav-1602",
-      "name": "無限副本手冊：遊戲 1.60.2 之後，進副本不再報錯（副本地圖上「自己的位置」那個點改版後沒辦法顯示）",
+      "name": "無限副本手冊：遊戲 1.60.2 之後，進副本不再報錯（它自己的定位改版後不能用，先停掉）",
       "url": "https://raw.githubusercontent.com/pinshawn/wow-forever-addons/main/patches/df-nav-1602.json",
-      "sha256": "9d185d4787e3401e5def2cae6806eb324ce43dcb2a45842a3e279fbddf52ac36"
+      "sha256": "99b743cb865ede5e26cbcb0f0f5a1a5247cf54ee54cb672dc6b3e4215e6d30b6"
     }
   ],
   "addons": [

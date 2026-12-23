@@ -1,7 +1,7 @@
 {
  "format": 2,
  "id": "df-nav-1602",
- "name": "無限副本手冊：遊戲 1.60.2 之後，進副本不再報錯（副本地圖上「自己的位置」那個點改版後沒辦法顯示）",
+ "name": "無限副本手冊：遊戲 1.60.2 之後，進副本不再報錯（它自己的定位改版後不能用，先停掉）",
  "file": "Interface\\AddOns\\DungeonsForever\\Core\\PathLocator.lua",
  "marker": "[修正 df-nav-1602 v1]",
  "made": "2026-12-23",

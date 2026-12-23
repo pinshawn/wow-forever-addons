@@ -1,0 +1,15 @@
+## Interface: 16001, 16002
+## Title: |cff66ccff副本定位|r
+## Notes: 遊戲 1.60.2 之後，無限副本手冊的副本地圖照樣有「你」那個點：用小地圖的標點反推位置。/副本定位 看狀態。
+## Author: wow-forever-addons
+## Version: 0.1
+## OptionalDeps: DungeonsForever
+## IconTexture: Interface\Icons\INV_Misc_Map_01
+## SavedVariables: ForeverDungeonPosDB
+
+Doors.lua
+Ping.lua
+Ground.lua
+Track.lua
+Log.lua
+Core.lua
