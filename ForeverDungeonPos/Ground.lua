@@ -123,6 +123,74 @@ function Ground.FromPicture(slug, floor, px, py)
     return (m.e * (px - m.c) - m.b * (py - m.f)) / det, (-m.d * (px - m.c) + m.a * (py - m.f)) / det
 end
 
+-- 這張圖是不是這個副本的（血色修道院一個副本分四張圖）
+local owns = {}
+local function belongs(df, map, slug)
+    local own = owns[map]
+    if not own then
+        own = {}
+        owns[map] = own
+        local one = df.InstanceMap and df.InstanceMap.inst and df.InstanceMap.inst[map]
+        if one then own[one] = true end
+        local wings = df.SubzoneWing and df.SubzoneWing[map]
+        for _, s in pairs(type(wings) == "table" and wings or {}) do own[s] = true end
+    end
+    return own[slug]
+end
+
+-- 手冊存檔裡的一張表（沒有就用它附的預設）
+local function kept(df, name, key)
+    local db = rawget(_G, "DungeonsForeverDB")
+    local a = type(db) == "table" and type(db[name]) == "table" and db[name][key]
+    local b = type(df.MapDefaults) == "table" and type(df.MapDefaults[name]) == "table" and df.MapDefaults[name][key]
+    return type(a) == "table" and next(a) and a or type(b) == "table" and next(b) and b or nil
+end
+
+-- 他在這張圖的哪一層：0＝就是這一層、1＝樓上、-1＝樓下。看他離哪一層的樣本點近（手冊自己換樓層也是用這些點）；沒有樣本點就當作同一層。
+local function level(df, map, slug, floor, x, y, z)
+    local mine, other, height
+    for _, s in ipairs(kept(df, "mapZones", map) or {}) do
+        if s.x and s.y and s.z then
+            local d = sqrt((x - s.x) ^ 2 + (y - s.y) ^ 2 + 4 * (z - s.z) ^ 2) -- 高低差算兩倍：樓上樓下常常疊在一起
+            if s.slug == slug and s.floor == floor then
+                if not mine or d < mine then mine, height = d, s.z end
+            elseif not other or d < other then
+                other = d
+            end
+        end
+    end
+    if not mine or not other or mine <= other + 6 or abs(z - height) < 4 then return 0 end
+    return z > height and 1 or -1
+end
+
+-- 世界座標 → 手冊那張圖上的一點（0～1）；第三個是在哪一層（看上面）。不是這個副本的圖、沒對過座標：nil
+function Ground.ToPicture(map, slug, floor, x, y, z)
+    local df = book()
+    if not df or not belongs(df, map, slug) or not (df.MapCalib and df.MapCalib.Get) then return end
+    local m
+    -- 監獄島那張圖分兩區、各有各的對法：手冊是看「我」在哪一區，這裡要看「他」在哪一區
+    local key = slug .. "|" .. tostring(floor)
+    local parts, gap = kept(df, "mapRegions", key), nil
+    for _, t in ipairs(parts and kept(df, "mapAreaTags", key) or {}) do
+        local d = (x - t.x) ^ 2 + (y - t.y) ^ 2 + 4 * (z - (t.z or z)) ^ 2
+        if parts[t.n] and (not gap or d < gap) then m, gap = parts[t.n], d end
+    end
+    if not m then
+        local ok, a = pcall(df.MapCalib.Get, slug, floor)
+        m = ok and a
+    end
+    if type(m) ~= "table" or not m.a then return end
+    return m.a * x + m.b * y + m.c, m.d * x + m.e * y + m.f, level(df, map, slug, floor, x, y, z)
+end
+
+-- 手冊的迷你小地圖（點要畫小一點）
+function Ground.IsMini(view)
+    local df = book()
+    local W = df and df.MapWindowModule
+    local ok, mini = pcall(W and W.IsMiniView or error, view)
+    return ok and mini == true
+end
+
 -- 沒有公開門口資料的副本：用手冊路線的起點（「入口」）估，差個 5～15 碼
 function Ground.RouteDoor(map)
     local df = book()

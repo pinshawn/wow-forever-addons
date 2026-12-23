@@ -98,6 +98,7 @@ local function settle(now)
         place(now, l.dx, l.dy)
     end
     ns.Log.Event(("跳 %.0f 碼 → %s"):format(w.size, pick))
+    if pick == "甲" and Track.OnMark then Track.OnMark(px, py) end -- 有人點了新的標點，在 px, py
 end
 
 -- 起點是估的（手冊路線起點、上次登出的地方）→ 走一走發現一直站在牆裡，就承認不知道，不要亂畫

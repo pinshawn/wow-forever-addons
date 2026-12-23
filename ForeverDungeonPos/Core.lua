@@ -3,7 +3,7 @@
 -- 手冊的檔案一個字都不改；沒裝手冊就只是在旁邊算。
 -- 1.60.1（手冊自己的定位還能用）：預設只在旁邊算、跟手冊的比、記下來，不搶。
 local ADDON, ns = ...
-local Track, Ping, Ground, Log = ns.Track, ns.Ping, ns.Ground, ns.Log
+local Track, Ping, Ground, Log, Team = ns.Track, ns.Ping, ns.Ground, ns.Log, ns.Team
 ns.VERSION = C_AddOns.GetAddOnMetadata(ADDON, "Version") or "?"
 local BUILD = (select(2, GetBuildInfo()))
 
@@ -14,6 +14,7 @@ local summoned, called -- 按了接受召喚、有人召喚我（還沒按）
 local loading          -- 載入畫面中：讀數一半是這邊一半是那邊，不看
 
 local function say(text) DEFAULT_CHAT_FRAME:AddMessage("|cff66ccff副本定位|r：" .. text) end
+ns.Say = say
 
 local function far(ax, ay, bx, by) return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2) end
 
@@ -69,6 +70,13 @@ local function findDoor(map)
     if only then return { x = only[4], y = only[5], z = only[6], src = "only", err = 5 } end
     local x, y = Ground.RouteDoor(map)
     if x then return { x = x, y = y, src = "route", err = 15 } end
+end
+
+-- 這個位置是不是剛好在這個副本的某一個門內（血色修道院四個門擠在一起，門外看不準是哪一個）
+local function atDoor(map, x, y)
+    for _, list in ipairs({ db.doors[map] or {}, ns.Doors[map] or {} }) do
+        for _, d in ipairs(list) do if far(x, y, d[4], d[5]) < 20 then return true end end
+    end
 end
 
 local function learnDoor(map, x, y, z)
@@ -134,7 +142,7 @@ local function anchor(now)
     if here.px and not here.dropped and (Track.jumps == 0 or now - here.since < 3) then
         local x, y = here.px - l.dx, here.py - l.dy
         local gap = d and far(x, y, dx, dy)
-        if (not rough and gap < near) or (rough and Ground.Stands(x, y)) then
+        if (not rough and gap < near) or (rough and Ground.Stands(x, y)) or atDoor(here.map, x, y) then
             Track.Anchor(x, y, d and d.z, "carry", 1)
             Log.Event(("帶進來的標點可以用（離門 %s 碼）"):format(gap and ("%.1f"):format(gap) or "?"))
             here.doorAt = { x - Track.rx, y - Track.ry }
@@ -178,6 +186,7 @@ local function enter(map, name, how)
     Track.Reset(map)
     here = { map = map, name = name, how = how, since = GetTime(), tries = 0, px = out.px, py = out.py }
     here.door = how == "walk" and findDoor(map) or nil
+    Team.count = {}
     Log.Begin(map, name, how)
     Log.Event(("門外 %s,%s@%s 標點 %s,%s 軸 %s 門 %s"):format(tostring(out.x and math.floor(out.x)), tostring(out.y and math.floor(out.y)),
         tostring(out.m), tostring(out.px and math.floor(out.px)), tostring(out.py and math.floor(out.py)), tostring(Ping.fit.state),
@@ -191,6 +200,7 @@ local function leave()
     local was = here
     local ok, r = pcall(Log.Finish)
     here = nil
+    Team.Leave(GetTime())
     if not ok or not r then return end
     -- 走進來那一刻真的在哪（帶進來的標點算的，或跟手冊的定位比出來的）→ 記住這個門
     if was.how == "walk" and was.doorAt then
@@ -272,6 +282,31 @@ local function outdoors(now)
     Ping.Drop()
 end
 
+-- ===== 告訴隊友 =====
+-- 我在哪、往哪走：標點算得準就用它；不然遊戲還沒改版時用手冊自己的定位（手冊的地圖開著才有）
+local before = {}
+local function place(now)
+    local mine = Track.px and Track.x and not here.bad and now - Track.t < 3
+    if not mine or Track.err > 8 then
+        local x, y, z, spread = Ground.Truth()
+        if x and spread < 8 then
+            local ox, oy, v = before.x or x, before.y or y, speed() or 0
+            local gone = far(x, y, ox, oy)
+            if not before.t or now - before.t > 0.6 then before.x, before.y, before.t = x, y, now end
+            if v == 0 or gone < 0.7 then return x, y, z, 0, 0 end
+            return x, y, z, (x - ox) / gone * v, (y - oy) / gone * v -- 方向看剛剛走的，快慢問遊戲
+        end
+    end
+    if mine then return Track.x, Track.y, Track.z, Track.vx, Track.vy end
+end
+
+-- 小地圖上出現新的標點（不是這個插件自己放的）→ 手冊的地圖上也畫出來
+local clicked
+Track.OnMark = function(x, y)
+    local now = GetTime()
+    if here and now - (Ping.at or -9) > 2 then Team.Mark(now, here.map, x, y, Track.z or 0, now - (clicked or -9) < 1.5) end
+end
+
 -- ===== 告訴手冊 =====
 local Nav = { source = ADDON }
 ns.Nav = Nav
@@ -292,7 +327,7 @@ end
 -- ===== 事件 =====
 local f = CreateFrame("Frame")
 ns.frame = f
-local acc = 0
+local acc, tacc = 0, 0
 f:SetScript("OnUpdate", function(_, el)
     if not db or loading then return end
     local now = GetTime()
@@ -305,6 +340,11 @@ f:SetScript("OnUpdate", function(_, el)
         end
         if not Track.px then anchor(now)
         elseif Track.zeros > 2 then dropHere(now) end -- 走到一半標點不見了：再放一個，從現在的位置接下去
+        tacc = tacc + el
+        if tacc >= 0.25 then
+            tacc = 0
+            if IsInGroup() then Team.Tick(now, here.map, place(now)) end
+        end
         acc = acc + el
         if acc >= 0.5 then
             acc = 0
@@ -341,6 +381,8 @@ end
 function on.PLAYER_LOGIN()
     -- 別的插件（Dungeon Maps Navigation）也用這個名字：它在就不搶
     if rawget(_G, "DungeonNavLocator") == nil then _G.DungeonNavLocator = Nav end
+    Team.Login()
+    pcall(Minimap.HookScript, Minimap, "OnMouseUp", function() clicked = GetTime() end)
 end
 function on.PLAYER_ENTERING_WORLD(login, reload)
     loading = nil
@@ -376,6 +418,7 @@ local function refused(who, what)
     say("這版遊戲不讓插件自己放標點。進副本前，自己在小地圖上隨便點一下就好，其他一樣。")
 end
 on.ADDON_ACTION_BLOCKED, on.ADDON_ACTION_FORBIDDEN = refused, refused
+on.CHAT_MSG_ADDON, on.GROUP_ROSTER_UPDATE = Team.Hear, Team.Roster
 function on.PLAYER_ALIVE() Track.Moved(GetTime()); Log.Event("活過來") end
 function on.PLAYER_UNGHOST() Track.Moved(GetTime()) end
 function on.PLAYER_DEAD() Log.Event("死了") end
@@ -435,6 +478,10 @@ SlashCmdList.FOREVERDUNGEONPOS = function(msg)
     if msg == "開" or msg == "on" then db.mode = "on" return say("開：手冊的地圖用標點算的位置（遊戲還沒改版也用）。") end
     if msg == "關" or msg == "off" then db.mode = "off" return say("關：不告訴手冊位置。") end
     if msg == "自動" or msg == "auto" then db.mode = "auto" return say("自動：手冊自己的定位不能用的時候才接手。") end
+    if msg == "隊友" or msg == "team" then
+        db.team = db.team == false and nil or false
+        return say(db.team == false and "隊友：關。不說我在哪，也不畫隊友。" or "隊友：開。隊友也裝「副本定位」，副本地圖上就看得到他。")
+    end
     if msg == "紀錄" or msg == "log" then db.detail = not db.detail or nil return say(db.detail and "每一趟都記詳細的。" or "不記詳細的了。") end
     say(("%s 版，%s；現在%s。"):format(ns.VERSION,
         db.mode == "on" and "一直開" or db.mode == "off" and "關" or "自動（手冊自己的定位不能用才接手）",
@@ -448,5 +495,6 @@ SlashCmdList.FOREVERDUNGEONPOS = function(msg)
     else
         say(("在%s：還不知道位置（%s）。"):format(here.name or "?", Track.why or "沒有起點"))
     end
-    say("指令：|cffffd100/副本定位 這裡|r（自己點位置）、開、關、自動。")
+    say("隊友：" .. Team.Status())
+    say("指令：|cffffd100/副本定位 這裡|r（自己點位置）、隊友（開／關）、開、關、自動。")
 end
