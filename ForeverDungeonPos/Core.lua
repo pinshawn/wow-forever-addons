@@ -147,7 +147,7 @@ guide = function(now) -- 一秒四次
     end
     if not hinted and not here.try and last.t and now - last.t < 1 and Track.App() == nil then
         hinted = true
-        say("這版遊戲不讓插件知道你在哪。地圖上的「你」是照手冊路線往前推的，只是大概；歪了就按地圖右下角那顆「小地圖」鈕，把小地圖拖到地形吻合。")
+        say("這版遊戲不讓插件知道你在哪。地圖上的「你」是照手冊路線往前推的，只是大概；歪了就按地圖右下角那顆「小地圖」鈕，按住拖到亮起來的地板跟走道吻合。")
     end
 end
 
@@ -194,6 +194,7 @@ function on.PLAYER_LOGIN()
     if rawget(_G, "DungeonNavLocator") == nil then _G.DungeonNavLocator = Nav end
     Team.Login()
     Over.Straight()
+    Over.Login()
     local df = Ground.Book()
     local MP = df and df.MapPlayer
     if type(MP) == "table" and type(MP.Sync) == "function" then

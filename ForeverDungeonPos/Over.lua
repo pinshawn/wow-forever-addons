@@ -1,18 +1,23 @@
 -- 把遊戲自己的小地圖疊到手冊的地圖上：一樣的比例、一樣北朝上。小地圖中間的箭頭是遊戲畫的，永遠是你真的在的地方。
+-- 小地圖沒有地形的地方是黑的，遊戲不准插件拿掉。所以在它上面用「加亮」的方式，把手冊的底圖同樣濃淡再畫一次：
+--   黑的＋底圖＝原本的底圖（看起來就是透明的），地形＋底圖＝你附近的地板亮起來。邊緣慢慢淡掉，不會有一圈框。
 -- 知道你在哪（手冊自己算的、Twinmap）→ 直接疊在那裡；不知道、或沿路線推歪了 → 按住拖到地形吻合，放開就從那裡繼續推。
 -- 遊戲只有一個小地圖（插件不能再做一個），所以是借右上角那個來用：收起來、關地圖、出副本、登出都會原樣放回去。打怪中不借，還隨時可以還。
 local _, ns = ...
 local Over = {}
 ns.Over = Over
 
-local ALPHA, DRAG = 0.75, 0.5     -- 疊著的時候、拖的時候多透明（小地圖沒有地形的地方是黑的，太實會把手冊的地圖蓋掉）
+local ALPHA, DRAG = 0.9, 0.6      -- 疊著的時候、拖的時候地板多亮
 local LEAST, MOST = 0.38, 0.8     -- 小地圖的直徑佔視窗短邊的幾成：太大就放大一級、太小就縮小一級
 local DISC = "WhiteCircle-RaidBlips"
+local SOFT = "Interface\\AddOns\\ForeverDungeonPos\\soft" -- 小地圖改成這個形狀：圓的，邊緣慢慢淡掉
+local LENS = "Interface\\AddOns\\ForeverDungeonPos\\lens" -- 補底圖用的：一樣的圓，中間箭頭那一點少補一些，箭頭才看得清楚
 local min, max, abs = math.min, math.max, math.abs
 
 local on = false                  -- 要不要疊
 local lent                        -- 小地圖原本的樣子（借來的時候才有）
-local base, grip, watch           -- 小地圖的新家；按住拖用的透明蓋子；一直看著要不要放回去
+local shape, cutting              -- 小地圖原本的形狀（別的插件可能改成方的）；正在換形狀的是我自己
+local base, grip, watch, glass    -- 小地圖的新家；按住拖用的透明蓋子；一直看著要不要放回去；補底圖的那一片
 local seat                        -- 現在疊在哪張地圖：{ view, map, slug, floor, px, py, level = 地圖原本第幾層 }
 local pull                        -- 正在拖：{ 游標 x, y, 開始時的 px, py }
 local seen, said = -9, false
@@ -27,15 +32,30 @@ local function stuck() return InCombatLockdown() and Minimap:IsProtected() and t
 local get = C_CVar and C_CVar.GetCVar or GetCVar
 local set = C_CVar and C_CVar.SetCVar or SetCVar
 
+-- ===== 形狀 =====
+hooksecurefunc(Minimap, "SetMaskTexture", function(_, file) if not cutting then shape = file end end)
+local function cut(file)
+    cutting = true
+    pcall(Minimap.SetMaskTexture, Minimap, file)
+    cutting = nil
+end
+local function round() -- 原本的形狀：看過別人換就用那個；沒看過，方的問得出來，不然就是遊戲自己的圓形
+    local ok, kind = pcall(GetMinimapShape or error)
+    return shape or ok and kind == "SQUARE" and "Interface\\ChatFrame\\ChatFrameBackground" or "ui-hud-minimap-frame-generic-mask"
+end
+
 -- ===== 借、還 =====
 local function borrow()
     local points = {}
     for i = 1, Minimap:GetNumPoints() or 0 do points[i] = { Minimap:GetPoint(i) } end
     lent = { parent = Minimap:GetParent(), points = points, w = Minimap:GetWidth(), h = Minimap:GetHeight(), scale = Minimap:GetScale(), alpha = Minimap:GetAlpha(),
         strata = Minimap:GetFrameStrata(), level = Minimap:GetFrameLevel(), zoom = Minimap:GetZoom(), mouse = Minimap:IsMouseEnabled(), wheel = Minimap:IsMouseWheelEnabled(), kids = {} }
-    for _, kid in ipairs({ Minimap:GetChildren() }) do -- 別的插件掛在小地圖邊上的小圖示：先收起來
-        if kid:IsShown() and not (kid.IsProtected and kid:IsProtected()) then lent.kids[#lent.kids + 1] = kid; kid:Hide() end
+    for _, list in ipairs({ { Minimap:GetChildren() }, { Minimap:GetRegions() } }) do -- 外框、別的插件掛在小地圖邊上的小圖示：先收起來
+        for _, kid in ipairs(list) do
+            if kid:IsShown() and not (kid.IsProtected and kid:IsProtected()) then lent.kids[#lent.kids + 1] = kid; kid:Hide() end
+        end
     end
+    cut(SOFT)
     if get("rotateMinimap") == "1" then ns.db.spin = true; set("rotateMinimap", "0") end -- 手冊的地圖北朝上，小地圖不能跟著人轉
     Minimap:SetParent(base)
     Minimap:SetScale(1)
@@ -63,6 +83,7 @@ local function giveBack()
     local o = lent
     lent = nil
     Minimap:SetParent(o.parent)
+    cut(round())
     Minimap:SetScale(o.scale)
     Minimap:SetFrameStrata(o.strata)
     Minimap:SetFrameLevel(o.level)
@@ -117,21 +138,52 @@ local function sure()
     return not (ns.Nav.IsRunning() and ns.Track.App() == nil)
 end
 
+-- 補底圖：手冊的底圖有幾塊就蓋幾塊，跟著它一起動
+local function patch()
+    local view, n = seat.view, 0
+    local function copy(t)
+        local file = t and t:IsShown() and t:GetTexture()
+        if not file then return end
+        n = n + 1
+        local c = glass[n]
+        if not c then
+            c = glass:CreateTexture(nil, "BACKGROUND")
+            c:SetBlendMode("ADD")
+            c:AddMaskTexture(glass.lens)
+            glass[n] = c
+        end
+        if c.file ~= file then c.file = file; c:SetTexture(file) end
+        if c.under ~= t then c.under = t; c:ClearAllPoints(); c:SetAllPoints(t) end
+        c:SetTexCoord(t:GetTexCoord())
+        c:SetVertexColor(t:GetVertexColor())
+        c:Show()
+    end
+    for _, t in ipairs(view.tiles or {}) do copy(t) end
+    copy(view.custom or view.customTex)
+    for i = n + 1, #glass do glass[i]:Hide() end
+end
+local function bright(a) Minimap:SetAlpha(a); glass:SetAlpha(a) end -- 兩層一定要一樣濃，黑的才會剛好補回來
+
 local function build()
     base = CreateFrame("Frame", nil, UIParent)
     base:Hide()
+    glass = CreateFrame("Frame", nil, base)
+    glass:SetAllPoints()
+    glass.lens = glass:CreateMaskTexture()
+    glass.lens:SetTexture(LENS, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    glass.lens:SetAllPoints()
     grip = CreateFrame("Frame", nil, base)
     grip:SetAllPoints()
     grip:SetScript("OnMouseDown", function(_, button)
         if button ~= "LeftButton" or not seat then return end
         local x, y = cursor()
         pull = { x = x, y = y, px = seat.px, py = seat.py }
-        Minimap:SetAlpha(DRAG)
+        bright(DRAG)
     end)
     local function drop()
         if not pull or not seat then return end
         pull = nil
-        Minimap:SetAlpha(ALPHA)
+        bright(ALPHA)
         ns.Walk.Set(seat.map, seat.slug, seat.floor, seat.px, seat.py, "拖的")
     end
     grip:SetScript("OnMouseUp", drop)
@@ -162,9 +214,11 @@ function Over.Draw(view)
     if not lent or not seat or seat.view ~= view then
         if InCombatLockdown() or lent and stuck() then return end
         giveBack()
+        base:SetParent(Minimap:IsProtected() and UIParent or canvas:GetParent()) -- 放在手冊的視窗裡：超出視窗的地方會被裁掉、跟著它一起變透明
         borrow()
         seat = { view = view }
     end
+    base:SetScale(ui() / (base:GetParent():GetEffectiveScale() or 1)) -- 手冊的視窗自己有縮放；這裡一律用一般介面的大小算
     seen = GetTime()
     if seat.slug ~= slug or seat.floor ~= floor then seat.slug, seat.floor, seat.px, pull = slug, floor, nil, nil end
     seat.map = map
@@ -172,7 +226,7 @@ function Over.Draw(view)
         seat.px, seat.py = ns.Number(view.__mpPx) or seat.px or 0.5, ns.Number(view.__mpPy) or seat.py or 0.5
     end
     if not size() then return end
-    -- 上下順序：手冊的底圖 → 小地圖 → 路線、首領。底圖往下讓一層，小地圖就放得進去
+    -- 上下順序：手冊的底圖 → 小地圖 → 補的底圖 → 路線、首領。底圖往下讓一層，小地圖就放得進去
     if not seat.level then
         local level = canvas:GetFrameLevel()
         if level > 0 then seat.level = level; canvas:SetFrameLevel(level - 1) end
@@ -180,11 +234,13 @@ function Over.Draw(view)
         base:SetFrameLevel(level)
         Minimap:SetFrameStrata(canvas:GetFrameStrata())
         Minimap:SetFrameLevel(level)
+        glass:SetFrameLevel(level + 1) -- 跟路線同一層，但畫在最底（BACKGROUND）：路線一樣在上面
         grip:SetFrameLevel(level + 30)
     end
     grip:EnableMouse(not sure())
     if view.__mpMark then view.__mpMark:SetAlpha(0) end -- 小地圖自己有箭頭（還會轉），手冊的圓點先收起來
-    if not pull then Minimap:SetAlpha(ALPHA) end
+    if not pull then bright(ALPHA) end
+    patch()
     place()
     base:Show()
 end
@@ -220,15 +276,17 @@ function Over.Toggle(want)
     if want == nil then want = not on end
     if want and not ns.Ground.Book() then return ns.Say("要先裝無限副本手冊。") end
     on = want
+    ns.db.over = want or nil -- 記住：下次進副本照這次的
     if not on then giveBack() return end
     if not ns.Here() or not ns.MapOpen() then return ns.Say("好，在副本裡打開手冊的地圖就會疊上去。") end
     if InCombatLockdown() then return ns.Say("好，打完這場就疊上去。") end
     if not said then
         said = true
-        ns.Say("小地圖疊到手冊的地圖上了：中間的箭頭就是你。" .. (sure() and "再按一次放回右上角。" or "對不起來就按住拖到地形吻合；再按一次放回右上角。"))
+        ns.Say("小地圖疊到手冊的地圖上了：箭頭是你，亮起來的是你附近的地板。" .. (sure() and "" or "亮的地方跟走道對不起來，就按住拖到吻合。") .. "再按一次放回右上角。")
     end
 end
 function Over.On() return on end
+function Over.Login() on = ns.db.over == true end
 Over.Release = giveBack
 
 -- 手冊迷你地圖右下角「人物居中跟隨」那顆鈕的左邊；大張的地圖在右下角
@@ -258,8 +316,8 @@ function Over.Button(view)
         b:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:AddLine("小地圖疊上來", 1, 0.82, 0)
-            GameTooltip:AddLine("把遊戲的小地圖疊到這張地圖上（一樣的比例），中間的箭頭就是你。", 1, 1, 1, true)
-            GameTooltip:AddLine("對不起來：按住拖到地形吻合。再按一次放回右上角。", 0.8, 0.8, 0.8, true)
+            GameTooltip:AddLine("把遊戲的小地圖疊到這張地圖上：箭頭是你，亮起來的是你附近的地板。", 1, 1, 1, true)
+            GameTooltip:AddLine(sure() and "再按一次放回右上角。" or "亮的地方跟走道對不起來：按住拖到吻合。再按一次放回右上角。", 0.8, 0.8, 0.8, true)
             GameTooltip:Show()
         end)
         b:SetScript("OnLeave", function() GameTooltip:Hide() end)
