@@ -140,24 +140,53 @@ local function level(df, map, slug, floor, x, y, z)
     return z > height and 1 or -1
 end
 
--- 世界座標 → 手冊那張圖上的一點（0～1）；第三個是在哪一層（看上面）。不是這個副本的圖、沒對過座標：nil
-function Ground.ToPicture(map, slug, floor, x, y, z)
+-- 一張圖怎麼對座標：圖上的點（0～1）＝ a·北 + b·西 + c, d·北 + e·西 + f。不是這個副本的圖、沒對過座標：nil
+-- 監獄島那張圖分兩區、各有各的對法：手冊是看「我」在哪一區，這裡要看「那個點」在哪一區（near＝離那一區多遠）
+local function sheet(map, slug, floor, near)
     local df = book()
     if not df or not belongs(df, map, slug) or not (df.MapCalib and df.MapCalib.Get) then return end
-    local m
-    -- 監獄島那張圖分兩區、各有各的對法：手冊是看「我」在哪一區，這裡要看「他」在哪一區
-    local key = slug .. "|" .. tostring(floor)
-    local parts, gap = kept(df, "mapRegions", key), nil
+    local key, m, gap = slug .. "|" .. tostring(floor), nil, nil
+    local parts = kept(df, "mapRegions", key)
     for _, t in ipairs(parts and kept(df, "mapAreaTags", key) or {}) do
-        local d = (x - t.x) ^ 2 + (y - t.y) ^ 2 + 4 * (z - (t.z or z)) ^ 2
-        if parts[t.n] and (not gap or d < gap) then m, gap = parts[t.n], d end
+        local d = parts[t.n] and near(t, parts[t.n])
+        if d and (not gap or d < gap) then m, gap = parts[t.n], d end
     end
     if not m then
         local ok, a = pcall(df.MapCalib.Get, slug, floor)
         m = ok and a
     end
-    if type(m) ~= "table" or not m.a then return end
-    return m.a * x + m.b * y + m.c, m.d * x + m.e * y + m.f, level(df, map, slug, floor, x, y, z)
+    if type(m) == "table" and m.a then return m, df end
+end
+
+-- 世界座標 → 手冊那張圖上的一點（0～1）；第三個是在哪一層（看上面）
+function Ground.ToPicture(map, slug, floor, x, y, z)
+    local m, df = sheet(map, slug, floor, function(t) return (x - t.x) ^ 2 + (y - t.y) ^ 2 + 4 * (z - (t.z or z)) ^ 2 end)
+    if m then return m.a * x + m.b * y + m.c, m.d * x + m.e * y + m.f, level(df, map, slug, floor, x, y, z) end
+end
+
+-- 反過來：圖上的一點 → 北, 西；第三、四個是這張圖一碼有多寬、多高（0～1）
+function Ground.ToWorld(map, slug, floor, px, py)
+    local m = sheet(map, slug, floor, function(t, a) return (a.a * t.x + a.b * t.y + a.c - px) ^ 2 + (a.d * t.x + a.e * t.y + a.f - py) ^ 2 end)
+    local det = m and m.a * m.e - m.b * m.d
+    if not det or det == 0 then return end
+    local u, v = px - m.c, py - m.f
+    return (m.e * u - m.b * v) / det, (m.a * v - m.d * u) / det, sqrt(m.a ^ 2 + m.b ^ 2), sqrt(m.d ^ 2 + m.e ^ 2)
+end
+
+-- 圖上這個地方的地板多高：樓上樓下疊在一起就挑最靠近 z0 的（z0＝剛剛的高度，或這一層樣本點的高度，或門口的）
+function Ground.Level(map, slug, floor, x, y, z0)
+    local df, gap = book(), 3600
+    for _, s in ipairs(df and kept(df, "mapZones", map) or {}) do
+        local d = s.x and s.y and s.z and s.slug == slug and s.floor == floor and (x - s.x) ^ 2 + (y - s.y) ^ 2
+        if d and d < gap then z0, gap = s.z, d end
+    end
+    z0 = z0 or (ns.Doors[map] or { { 0, 0, 0 } })[1][3]
+    local near, off
+    for _, o in ipairs(AROUND) do
+        local best, away = nearest(floors(map, x + o[1], y + o[2]) or 0, z0)
+        if best and (not off or away < off - 0.5) then near, off = best, away end
+    end
+    return near or z0
 end
 
 -- 手冊的迷你小地圖（點要畫小一點）
@@ -186,6 +215,24 @@ function Ground.Truth()
     local fine, x, y, z, _, age, _, spread = pcall(L.Get)
     x, y = fine and ns.Number(x), fine and ns.Number(y)
     if x and y and (ns.Number(age) or 9) < 0.3 then return x, y, ns.Number(z) or 0, ns.Number(spread) or 99 end
+end
+
+-- 手冊自己算的，不管現在圖上的「你」是誰給的（「試改版後」拿來對答案）：北, 西, 高
+function Ground.Own()
+    local L = locator()
+    local ok, d = pcall(L and L.Diag or error)
+    if ok and type(d) == "table" and d.running and d.sure then return ns.Number(d.x), ns.Number(d.y), ns.Number(d.z) end
+end
+
+-- 「試改版後」的時候圖上的「你」是我們給的，手冊就不會去開自己的定位：請它照跑
+local keptAt = -9
+function Ground.KeepOwn(now, map)
+    local L, df = locator()
+    if not L or now - keptAt < 3 then return end
+    keptAt = now
+    local ok, d = pcall(L.Diag)
+    local MP = df.MapPlayer
+    if ok and type(d) == "table" and not d.running and type(MP) == "table" and MP.ActiveView and MP.ActiveView() then pcall(L.Start, map) end
 end
 
 -- 它只有自己的地圖開著才跑。隊友在看地圖、我的沒開 → 請它在背後跑一下（跑的時候任務那個菱形標記會先收起來，停了就還）。
