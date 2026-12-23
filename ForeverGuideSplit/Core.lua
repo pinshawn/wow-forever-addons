@@ -107,11 +107,13 @@ local function markerGone()
     return not (type(C_Navigation) == "table" and type(C_Navigation.GetFrame) == "function")
 end
 
-local function trailIsOn()
+-- Polestar 的設定（只存跟預設不一樣的：軌跡預設關、箭頭預設開）
+local function polestarNav(key)
     local root = type(PolestarDB) == "table" and PolestarDB.settings
     local nav = type(root) == "table" and root.nav
-    return type(nav) == "table" and nav.worldTrail == true
+    if type(nav) == "table" then return nav[key] end
 end
+local function trailIsOn() return polestarNav("worldTrail") == true end
 
 local function trailByClient()
     local d = ForeverGuideSplitDB
@@ -128,6 +130,11 @@ local function trailByClient()
     if d.trailOff ~= nil then return end        -- 這種版本已經處理過一次
     if not trailIsOn() then
         d.trailOff, d.trailDone = false, true   -- 本來就沒開：不用關，也不要再幫忙打開
+        return
+    end
+    if polestarNav("arrow") == false then       -- 他把箭頭關了、只看軌跡：關掉就沒有東西帶路了，先留著
+        d.trailOff, d.trailDone = false, true
+        say("遊戲這一版不再讓插件知道鏡頭的角度，Polestar 的地面軌跡（金色星星）會只剩腳邊幾顆。你把 Polestar 的箭頭關掉了，所以先不關軌跡；建議到 Polestar 設定 → 指南 → 箭頭與路線 把箭頭打開。")
         return
     end
     local fn = polestarSlash()
