@@ -3,6 +3,7 @@
 -- 沒開 Polestar：換回這個人原本的兩個設定（記在 ForeverGuideSplitDB.saved）。
 -- 只在「Polestar 開／沒開」變了的那次登入才動 → 之後玩家自己在最短路徑設定改回 Shift，下次登入也不會被蓋掉。
 -- 地面軌跡：第一次看到 Polestar 時打開一次（用 Polestar 自己的 /polestar trail on），外觀先填成 LOOK 那組；之後玩家自己關掉就不再動。
+-- 遊戲 1.60.2 起插件對不準鏡頭：真的變成那樣的那天，把地面軌跡關一次、改看 Polestar 的箭頭（0.5）。
 -- 最短路徑的設定表＝全域 ShortestPathForeverDB（它的 Core.lua：ns.db = ShortestPathForeverDB；按鍵、標記都是用的時候才讀）。
 
 local ADDON = ...
@@ -98,6 +99,44 @@ local function trailOnce()
     if ok then say("第一次幫你打開 Polestar 的地面軌跡（不要的話打 /polestar trail off，之後不會再幫你開）。") end
 end
 
+-- 「遊戲標記在畫面哪裡」的函式，1.60.2 測試版收回去只給遊戲自己用（官方文件 InGameNavigationDocumentation.lua 標 SecureOnly，插件讀到 nil）。
+-- Polestar 的地面軌跡靠它對準鏡頭；讀不到不會報錯，但只剩腳邊幾顆（12/23 模擬：約 160 顆 → 4～40 顆，一轉鏡頭就變短）。
+-- 12/23 他：「不然把星星路徑關掉吧?」→ 現在的 1.60.1 照舊；函式真的不見的那天自動關一次。
+-- 玩家自己再打開（/polestar trail on）就不再關；哪天遊戲又給了，把我們關的打開回來。
+local function markerGone()
+    return not (type(C_Navigation) == "table" and type(C_Navigation.GetFrame) == "function")
+end
+
+local function trailIsOn()
+    local root = type(PolestarDB) == "table" and PolestarDB.settings
+    local nav = type(root) == "table" and root.nav
+    return type(nav) == "table" and nav.worldTrail == true
+end
+
+local function trailByClient()
+    local d = ForeverGuideSplitDB
+    if not markerGone() then
+        if d.trailOff ~= nil then
+            local ours = d.trailOff
+            d.trailOff = nil
+            local fn = ours and not trailIsOn() and polestarSlash()
+            if fn and pcall(fn, "trail on") then say("遊戲又讓插件對準鏡頭了 → 把之前幫你關掉的地面軌跡打開回來。") end
+        end
+        trailOnce()
+        return
+    end
+    if d.trailOff ~= nil then return end        -- 這種版本已經處理過一次
+    if not trailIsOn() then
+        d.trailOff, d.trailDone = false, true   -- 本來就沒開：不用關，也不要再幫忙打開
+        return
+    end
+    local fn = polestarSlash()
+    if fn and pcall(fn, "trail off") then
+        d.trailOff, d.trailDone = true, true    -- true＝是我們關的
+        say("遊戲這一版不再讓插件知道鏡頭的角度，Polestar 的地面軌跡（金色星星）會只剩腳邊幾顆 → 先幫你關掉，改看 Polestar 的箭頭。想看的話打 /polestar trail on，之後不會再幫你關。")
+    end
+end
+
 local function run()
     ForeverGuideSplitDB = ForeverGuideSplitDB or {}
     local polestar = loaded("Polestar")
@@ -109,7 +148,7 @@ local function run()
             restore(db)
         end
     end
-    if polestar then trailOnce() end
+    if polestar then trailByClient() end
 end
 
 -- 戰鬥中站著打時藏起地面軌跡（12/16 他：「戰鬥中的時候就把它關掉」→ 05:18「移動被怪打 那個路徑就不見了 但我在任務地區打怪的時候
@@ -236,6 +275,9 @@ SlashCmdList.FOREVERGUIDESPLIT = function(msg)
     local db = spfDB()
     local d = ForeverGuideSplitDB
     say(("戰鬥中站著打時藏起地面軌跡：%s（/導路 戰鬥 切換）"):format(d.combatHide == false and "關" or "開"))
+    if markerGone() then
+        say(("這個遊戲版本插件對不準鏡頭：地面軌跡只剩腳邊幾顆（現在：%s；要看打 /polestar trail on）"):format(trailIsOn() and "開" or "關"))
+    end
     say(("Polestar：%s；最短路徑：%s"):format(loaded("Polestar") and "有開" or "沒開", db and "有開" or "沒開"))
     if db then
         say(("最短路徑 規劃旅程的按鍵＝%s、放地圖標記就開旅程＝%s；導路分工%s"):format(
