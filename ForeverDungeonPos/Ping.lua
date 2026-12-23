@@ -73,6 +73,7 @@ end
 -- 在自己腳邊放一個標點（偏 3 個畫面點，讀數就不是 0，馬上知道有沒有放成）。單人不會送出去；在隊伍裡隊友會看到一下。
 function Ping.Drop()
     if SpellIsTargeting and SpellIsTargeting() then return false end
+    Ping.at = GetTime()
     if MuteSoundFile then pcall(MuteSoundFile, SOUND) end
     local ok = pcall(Minimap.PingLocation, Minimap, 3, 0)
     if UnmuteSoundFile then C_Timer.After(1, function() pcall(UnmuteSoundFile, SOUND) end) end

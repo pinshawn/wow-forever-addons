@@ -5,11 +5,12 @@
 local ADDON, ns = ...
 local Track, Ping, Ground, Log = ns.Track, ns.Ping, ns.Ground, ns.Log
 ns.VERSION = C_AddOns.GetAddOnMetadata(ADDON, "Version") or "?"
+local BUILD = (select(2, GetBuildInfo()))
 
 local db
 local here            -- 在副本裡才有：{ map, name, since, how, door, … }
 local out = {}        -- 室外最後看到的：x, y, m（大陸）, t；px, py＝標點的位置
-local summoned
+local summoned, called -- 按了接受召喚、有人召喚我（還沒按）
 local loading          -- 載入畫面中：讀數一半是這邊一半是那邊，不看
 
 local function say(text) DEFAULT_CHAT_FRAME:AddMessage("|cff66ccff副本定位|r：" .. text) end
@@ -31,6 +32,14 @@ local function inside()
     if not on or (kind ~= "party" and kind ~= "raid") then return end
     local name, _, _, _, _, _, _, map = GetInstanceInfo()
     return ns.Number(map), name
+end
+
+-- 這版遊戲不准插件自己放標點（試過被擋）→ 改請人自己點一下小地圖，效果一樣
+local function mustClick() return db.noDrop == BUILD end
+local function ask(where, text)
+    if where.asked or not (wanted() or db.tests < 2) then return end
+    where.asked = true
+    say(text)
 end
 
 local function speed()
@@ -78,6 +87,7 @@ end
 
 -- ===== 進副本：先弄清楚這一刻在哪 =====
 local function dropHere(now)
+    if mustClick() then return ask(here, "在小地圖上隨便點一下，我才算得出你在哪。") end
     -- 放了都讀不到 → 3 次就停；讀得到、只是會不見 → 可以多放幾次（在隊伍裡少一點，隊友會看到）
     local most = not here.read and 3 or IsInGroup() and 5 or 30
     if here.tries >= most or now - (here.dropAt or 0) < 2 or UnitIsDeadOrGhost("player") then return end
@@ -96,6 +106,7 @@ local function anchor(now)
         if since > (db.keep == false and 0.1 or (v == 0 and 1.5 or 0.1)) then dropHere(now) end
         return
     end
+    here.first = here.first or now - here.since -- 進來多久才第一次讀到標點
     -- 重新載入、在副本裡登入：接上次記的
     if here.how ~= "walk" then
         local s = db.last and db.last[me()]
@@ -137,14 +148,17 @@ local function anchor(now)
         end
     end
     -- 沒放過標點的時候，遊戲可能把「世界的 0,0」當標點：那也是一個知道位置的點
-    if not here.dropped and Track.jumps == 0 and ((not rough and far(-l.dx, -l.dy, dx, dy) < near) or (rough and Ground.Stands(-l.dx, -l.dy))) then
+    -- （只看剛進來那一下：之後才出現的標點是人點的，不是遊戲給的）
+    if not here.dropped and not here.asked and Track.jumps == 0 and here.first < 1
+        and ((not rough and far(-l.dx, -l.dy, dx, dy) < 15) or (rough and Ground.Stands(-l.dx, -l.dy))) then
         Track.Anchor(-l.dx, -l.dy, d and d.z, "origin", 1)
         Log.Event("標點＝世界原點")
         return
     end
-    if d and not Track.wrong then
-        Track.AnchorStart(d.x, d.y, d.z, d.src, d.err)
-        Log.Event(("從門開始算（%s）%.0f, %.0f"):format(d.src, d.x, d.y))
+    local blindly = here.dark or 0 -- 還沒有標點的時候已經走了幾碼（走太遠就不能當作還在門口）
+    if d and not Track.wrong and blindly < 15 then
+        Track.AnchorStart(d.x, d.y, d.z, d.src, d.err + blindly)
+        Log.Event(("從門開始算（%s）%.0f, %.0f；之前走了 %.0f 碼"):format(d.src, d.x, d.y, blindly))
         return
     end
     -- 手冊自己的定位還在（1.60.1）：先跟它借
@@ -202,7 +216,7 @@ local function cannot(why)
 end
 local function health(now)
     local walk, seen = Track.walk, Track.seen
-    if (here.dark or 0) > 25 then return cannot(("走了 25 碼都讀不到標點（%s）"):format(tostring(Track.why))) end
+    if not here.read and (here.dark or 0) > 25 and not (mustClick() and Track.why == "沒有標點") then return cannot(("走了 25 碼都讀不到標點（%s）"):format(tostring(Track.why))) end
     if walk < 20 then return end
     if Ping.Settings() and Ping.fit.state == "bad" then -- 小地圖會轉、又沒辦法叫它不轉：方向是亂的
         if not here.bad then here.bad = true; Log.Event("小地圖會轉，方向對不起來") end
@@ -250,7 +264,10 @@ local function outdoors(now)
     end
     out.px, out.py = nil, nil
     if now - landed < 3 or dropTries >= 3 or now - dropped < 30 or InCombatLockdown() or UnitIsDeadOrGhost("player") then return end
-    if IsInGroup() and not nearDoor(m, x, y) then return end -- 在隊伍裡放標點隊友會看到 → 快到副本門口才放
+    -- 在隊伍裡放標點隊友會看到 → 快到副本門口、或有人要把我召喚走，才放
+    local soon = called and now - called < 120
+    if (IsInGroup() or mustClick()) and not soon and not nearDoor(m, x, y) then return end
+    if mustClick() then return ask(out, "快進副本了：先在小地圖上隨便點一下，進去才算得出你在哪。") end
     dropped, dropTries = now, dropTries + 1
     Ping.Drop()
 end
@@ -346,7 +363,19 @@ end
 function on.CVAR_UPDATE(name)
     if type(name) == "string" and name:lower() == "rotateminimap" then Ping.Settings() end
 end
-function on.CONFIRM_SUMMON() if here then Log.Event("有人召喚") end end
+function on.CONFIRM_SUMMON() -- 有人要把我召喚走：還沒標點的話馬上放一個，帶過去
+    called, dropped, dropTries = GetTime(), -99, 0
+    if here then Log.Event("有人召喚") end
+end
+-- 遊戲不准插件自己放標點：記住這一版，不再試（不然每次都跳「插件被擋」的視窗）
+local function refused(who, what)
+    if who ~= ADDON then return end
+    Log.Event("被遊戲擋下：" .. tostring(what))
+    if mustClick() or GetTime() - (Ping.at or -9) > 0.5 then return end
+    db.noDrop = BUILD
+    say("這版遊戲不讓插件自己放標點。進副本前，自己在小地圖上隨便點一下就好，其他一樣。")
+end
+on.ADDON_ACTION_BLOCKED, on.ADDON_ACTION_FORBIDDEN = refused, refused
 function on.PLAYER_ALIVE() Track.Moved(GetTime()); Log.Event("活過來") end
 function on.PLAYER_UNGHOST() Track.Moved(GetTime()) end
 function on.PLAYER_DEAD() Log.Event("死了") end
