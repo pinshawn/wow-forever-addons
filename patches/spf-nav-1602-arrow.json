@@ -1,0 +1,31 @@
+{
+ "format": 2,
+ "id": "spf-nav-1602-arrow",
+ "name": "最短路徑：遊戲 1.60.2 之後照樣算得出路線、箭頭照樣指路",
+ "file": "Interface\\AddOns\\ShortestPathForever\\UI\\Arrow.lua",
+ "marker": "[修正 spf-nav-1602-arrow v1]",
+ "made": "2026-12-23",
+ "forVersion": "Shortest Path Forever 1.59.5（1.60.1-beta.1 也套得上）",
+ "why": "1.60.2 測試版把「遊戲標記在畫面哪裡」那 6 個函式收回去只給遊戲自己用（官方文件標 SecureOnly，插件看不到）。最短路徑的箭頭每一格畫面都會叫其中一個，叫不到就整個停：路線算不出來、箭頭不出現。",
+ "note": "補丁裡不放原作者的程式碼：位置用那一行的 SHA-256 認，只加我們自己的一行。現在的 1.60.1 有這些函式，所以加了也完全照舊；1.60.2 沒有了才會用到。作者改了那一行就整個不補、檔案不動。",
+ "edits": [
+  {
+   "kind": "insertBefore",
+   "lines": [
+    "c0d3b8d39d46f7ab8629474985f32a0b2714b5ffa6e2db2477d5e69d05c01347"
+   ],
+   "count": 1,
+   "text": "\tif not C_Navigation.GetFrame then return false end -- [修正 spf-nav-1602-arrow v1] 1.60.2 起插件看不到遊戲的標記：當作沒有標記，箭頭照樣自己畫\n",
+   "why": "看不到標記＝沒有標記"
+  },
+  {
+   "kind": "insertBefore",
+   "lines": [
+    "59ce4764551249ddf0b8126bb924650b604532a3b66f3384ef590fa936c0e5cf"
+   ],
+   "count": 1,
+   "text": "\tif not C_Navigation.GetTargetState then return false end -- [修正 spf-nav-1602-arrow v1] 同上\n",
+   "why": "同上（保險）"
+  }
+ ]
+}

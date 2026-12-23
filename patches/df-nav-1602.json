@@ -1,0 +1,22 @@
+{
+ "format": 2,
+ "id": "df-nav-1602",
+ "name": "無限副本手冊：遊戲 1.60.2 之後，進副本不再報錯（副本地圖上「自己的位置」那個點改版後沒辦法顯示）",
+ "file": "Interface\\AddOns\\DungeonsForever\\Core\\PathLocator.lua",
+ "marker": "[修正 df-nav-1602 v1]",
+ "made": "2026-12-23",
+ "forVersion": "DungeonsForever 2.2.76～2.2.78",
+ "why": "手冊在副本裡是靠遊戲標記在畫面上的位置倒推你站在哪；1.60.2 把那幾個函式收回去只給遊戲自己用，手冊一進副本就叫不到、報一次錯。",
+ "note": "補丁裡不放原作者的程式碼：位置用那一行的 SHA-256 認，只加我們自己的一行。現在的 1.60.1 有這些函式，所以加了也完全照舊；1.60.2 沒有了才會用到。作者改了那一行就整個不補、檔案不動。",
+ "edits": [
+  {
+   "kind": "insertBefore",
+   "lines": [
+    "72d9199131ac4a0fdbb9a4f71786283ec7cd7010c4adf0fa21eed2af49b0e021"
+   ],
+   "count": 1,
+   "text": "    if not (C_Navigation and C_Navigation.GetFrame) then return false end -- [修正 df-nav-1602 v1] 1.60.2 起插件看不到遊戲的標記：定位當作不能用，不啟動\n",
+   "why": "看不到標記就不啟動定位"
+  }
+ ]
+}

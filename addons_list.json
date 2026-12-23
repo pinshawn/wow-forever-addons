@@ -114,6 +114,24 @@
       "name": "Details!：戰場結束時不再報錯（整場沒打到架、或中途重新載入過介面）",
       "url": "https://raw.githubusercontent.com/pinshawn/wow-forever-addons/main/patches/details-bg-end.json",
       "sha256": "7dcbfe6a8f2e2ca5d4fb5d13e17d3f9170de6be5b830d7084acb4c7ed9475104"
+    },
+    {
+      "id": "spf-nav-1602-arrow",
+      "name": "最短路徑：遊戲 1.60.2 之後照樣算得出路線、箭頭照樣指路",
+      "url": "https://raw.githubusercontent.com/pinshawn/wow-forever-addons/main/patches/spf-nav-1602-arrow.json",
+      "sha256": "815e9ce89b78ece1d333e7c41724b84fe0353b0b08927e326616c2f61b1a8117"
+    },
+    {
+      "id": "spf-nav-1602-trail",
+      "name": "最短路徑：遊戲 1.60.2 之後，地面那條路不報錯（改版後畫不出來，箭頭和地圖上的線照常）",
+      "url": "https://raw.githubusercontent.com/pinshawn/wow-forever-addons/main/patches/spf-nav-1602-trail.json",
+      "sha256": "6a737fdefb5d99deefe025fe75c040ed2efbf775942b5d9e89271b8bd1a5e29e"
+    },
+    {
+      "id": "df-nav-1602",
+      "name": "無限副本手冊：遊戲 1.60.2 之後，進副本不再報錯（副本地圖上「自己的位置」那個點改版後沒辦法顯示）",
+      "url": "https://raw.githubusercontent.com/pinshawn/wow-forever-addons/main/patches/df-nav-1602.json",
+      "sha256": "9d185d4787e3401e5def2cae6806eb324ce43dcb2a45842a3e279fbddf52ac36"
     }
   ],
   "addons": [

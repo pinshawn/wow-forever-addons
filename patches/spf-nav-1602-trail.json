@@ -1,0 +1,22 @@
+{
+ "format": 2,
+ "id": "spf-nav-1602-trail",
+ "name": "最短路徑：遊戲 1.60.2 之後，地面那條路不報錯（改版後畫不出來，箭頭和地圖上的線照常）",
+ "file": "Interface\\AddOns\\ShortestPathForever\\UI\\GroundTrail.lua",
+ "marker": "[修正 spf-nav-1602-trail v1]",
+ "made": "2026-12-23",
+ "forVersion": "Shortest Path Forever 1.60.1-beta.1（1.59.5 還沒有這個檔）",
+ "why": "同 spf-nav-1602-arrow。地面那條路要靠遊戲標記的位置對準鏡頭；1.60.2 之後拿不到，就當作對不準、不畫（它自己本來就有「對不準就不畫」的做法）。",
+ "note": "補丁裡不放原作者的程式碼：位置用那一行的 SHA-256 認，只加我們自己的一行。現在的 1.60.1 有這些函式，所以加了也完全照舊；1.60.2 沒有了才會用到。作者改了那一行就整個不補、檔案不動。",
+ "edits": [
+  {
+   "kind": "insertBefore",
+   "lines": [
+    "b821ec82257c5dabf8e51c4ebf54475564544f26f436f6cc7b9c51a8f44fa6cd"
+   ],
+   "count": 1,
+   "text": "\tif not C_Navigation.GetFrame then return nil end -- [修正 spf-nav-1602-trail v1] 1.60.2 起插件看不到遊戲的標記：對不準鏡頭就不畫地面這條\n",
+   "why": "對不準就不畫"
+  }
+ ]
+}
