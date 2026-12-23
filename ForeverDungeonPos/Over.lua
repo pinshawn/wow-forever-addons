@@ -33,12 +33,16 @@ local get = C_CVar and C_CVar.GetCVar or GetCVar
 local set = C_CVar and C_CVar.SetCVar or SetCVar
 
 -- ===== 形狀 =====
-hooksecurefunc(Minimap, "SetMaskTexture", function(_, file) if not cutting then shape = file end end)
 local function cut(file)
     cutting = true
     pcall(Minimap.SetMaskTexture, Minimap, file)
     cutting = nil
 end
+hooksecurefunc(Minimap, "SetMaskTexture", function(_, file)
+    if cutting then return end
+    shape = file
+    if lent then cut(SOFT) end -- 疊著的時候別人（例：遊戲重設小地圖）改了形狀：記下來，先維持我們的
+end)
 local function round() -- 原本的形狀：看過別人換就用那個；沒看過，方的問得出來，不然就是遊戲自己的圓形
     local ok, kind = pcall(GetMinimapShape or error)
     return shape or ok and kind == "SQUARE" and "Interface\\ChatFrame\\ChatFrameBackground" or "ui-hud-minimap-frame-generic-mask"
