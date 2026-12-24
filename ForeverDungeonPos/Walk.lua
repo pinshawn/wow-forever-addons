@@ -33,6 +33,29 @@ local function route(map, slug)
     return out
 end
 
+-- 這個副本每張圖的路線上，每隔 15 碼一個地方（北、西、高）：插旗找人的時候，不知道從哪找就從這些地方找
+function Walk.Places(map)
+    local df, out = ns.Ground.Book(), {}
+    for slug in pairs(df and type(df.DungeonRoute) == "table" and df.DungeonRoute or {}) do
+        for _, leg in ipairs(ns.Ground.MapOf(slug) == map and route(map, slug) or {}) do
+            local gone = 15
+            for i, p in ipairs(leg) do
+                local q = leg[i - 1] or p
+                local far = sqrt((p[1] - q[1]) ^ 2 + (p[2] - q[2]) ^ 2)
+                local at = 15 - gone
+                while at <= far do
+                    local f = far > 0 and at / far or 0
+                    local x, y = q[1] + (p[1] - q[1]) * f, q[2] + (p[2] - q[2]) * f
+                    out[#out + 1] = { x = x, y = y, z = ns.Ground.Level(map, slug, leg.floor, x, y) }
+                    at = at + 15
+                end
+                gone = 15 - (at - far)
+            end
+        end
+    end
+    return out
+end
+
 -- 離（x, y）最近的一段路：第幾段、下一個點、離幾碼。好幾段疊在一起（去跟回走同一條）：差不多近就接著原本那一段（on, k）往後的
 local function nearest(list, floor, x, y, done, on, k0)
     local leg, i, gap, least
@@ -91,10 +114,25 @@ function Walk.Set(map, slug, floor, px, py, from)
     return true
 end
 
--- Twinmap 說得出來的時候跟著它：它跟丟了，就從最後的地方接著推
+-- Twinmap、插旗說得出來的時候跟著它：它跟丟了，就從最後的地方接著推
 function Walk.Follow(map, slug, floor, x, y, z)
     if at and at.map == map and (x - at.x) ^ 2 + (y - at.y) ^ 2 < 25 then return end
-    put(map, slug, floor, x, y, z, "Twinmap")
+    put(map, slug, floor, x, y, z, "準的")
+end
+
+-- 進門以後可能站在哪幾個地方：我們自己記的門口；沒記到的副本用手冊標的入口
+function Walk.Doors(map)
+    local out, df = {}, ns.Ground.Book()
+    for _, d in ipairs(ns.Doors[map] or {}) do out[#out + 1] = { x = d[1], y = d[2], z = d[3] } end
+    if out[1] or not df then return out end
+    for slug, pins in pairs(type(df.MapPins) == "table" and df.MapPins or {}) do
+        for _, p in ipairs(ns.Ground.MapOf(slug) == map and type(pins) == "table" and type(pins.entrance) == "table" and pins.entrance or {}) do
+            local floor = tonumber(p[4]) or 1
+            local x, y = ns.Ground.ToWorld(map, slug, floor, p[1] / 100, p[2] / 100)
+            if x then out[#out + 1] = { x = x, y = y, z = ns.Ground.Level(map, slug, floor, x, y) } end
+        end
+    end
+    return out
 end
 
 -- 進門：門口裡面的位置是我們自己記的（好幾個門：挑離這張圖路線最近的那個）；沒記到的副本用手冊標的入口

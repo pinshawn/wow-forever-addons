@@ -1,14 +1,13 @@
--- 副本定位（ForeverDungeonPos）：在無限副本手冊的副本地圖上看得到隊友；把遊戲的小地圖疊上去，看得到自己在哪（改版 1.60.2 以後也行）。
+-- 副本定位（ForeverDungeonPos）：在無限副本手冊的副本地圖上看得到隊友；改版 1.60.2 以後手冊算不出你在哪，用插旗找（Find.lua）；還可以把遊戲的小地圖疊上去。
 -- 手冊的檔案一個字都不改；沒裝手冊就什麼都不做。
 local ADDON, ns = ...
-local Track, Ground, Log, Team, Walk, Over = ns.Track, ns.Ground, ns.Log, ns.Team, ns.Walk, ns.Over
+local Track, Ground, Log, Team, Walk, Find, Over = ns.Track, ns.Ground, ns.Log, ns.Team, ns.Walk, ns.Find, ns.Over
 ns.VERSION = C_AddOns.GetAddOnMetadata(ADDON, "Version") or "?"
 
 local secret = issecretvalue or function() return false end
 local db
-local here      -- 在副本裡才有：{ map, name, since }
+local here      -- 在副本裡才有：{ map, name, since, door＝剛走進來, spots＝從哪裡找起, looked＝有人看過地圖了, try＝正在「試」 }
 local loading   -- 載入畫面中
-local guide     -- 沿路線推的那一段（在下面）
 
 local function say(text) DEFAULT_CHAT_FRAME:AddMessage("|cff66ccff副本定位|r：" .. text) end
 ns.Say = say
@@ -25,21 +24,28 @@ local function markerGone()
 end
 
 -- ===== 告訴手冊「你」在哪（手冊本來就留著的接口：全域 DungeonNavLocator） =====
--- 自動＝手冊自己的定位不能用了才接手（先用 Twinmap 說的，沒有就沿路線推）；開＝現在就用 Twinmap 的；關＝不告訴
+-- 自動＝手冊自己的定位不能用了才接手（先用 Twinmap 說的，沒有就插旗找；遊戲連旗子都不理，才沿路線推）；開＝現在就用 Twinmap 的；關＝不告訴
 local Nav = { source = ADDON }
 ns.Nav = Nav
-local function pushing() -- 要不要沿路線推
+local function need() -- 手冊自己算不出你在哪，要我們找
     return here and db.mode ~= "off" and (here.try or markerGone()) and true or false
 end
+local function pushing() return need() and Find.Dead() end -- 要不要沿路線推
 ns.Pushing = pushing
-function Nav.IsRunning()
-    if not here or db.mode == "off" then return false end
-    if (db.mode == "on" or pushing()) and Track.App() then return true end
-    return pushing() and Walk.At() ~= nil
-end
-function Nav.Get()
+
+local function where() -- 我們說你在哪：北, 西, 高, 往哪走
     local x, y, z, dx, dy = Track.App()
-    if not x then x, y, z, dx, dy = Walk.At() end
+    if x and (db.mode == "on" or need()) then return x, y, z, dx, dy end
+    if not need() then return end
+    local still = here.try and here.try.hold
+    if still then return still[1], still[2], still[3], 0, 0 end
+    x, y, z, dx, dy = Find.At(GetTime())
+    if x then return x, y, z, dx, dy end
+    if pushing() then return Walk.At() end
+end
+function Nav.IsRunning() return here ~= nil and db.mode ~= "off" and where() ~= nil end
+function Nav.Get()
+    local x, y, z, dx, dy = where()
     -- 最後一個「可能差幾碼」不給：Twinmap 看到沒有這個數字就不會拿去用（那是它自己說的，再讀回去會繞圈）
     if x then return x, y, z, math.atan2(dy, dx), 0, speed() or 0 end
 end
@@ -77,6 +83,7 @@ local function leave()
     if not here then return end
     finishTry()
     Over.Release()
+    Find.Clear()
     Walk.Clear()
     here = nil
     Ground.Rest()
@@ -90,14 +97,16 @@ local function enter(how)
     local name, _, _, _, _, _, _, map = GetInstanceInfo()
     map = ns.Number(map)
     if not map then return end
-    local run = { map = map, name = name, since = GetTime(), door = how == "走進來" }
+    local run = { map = map, name = name, since = GetTime(), door = how == "走進來", spots = Walk.Doors(map) }
+    if not run.door and db.last and db.last.map == map then table.insert(run.spots, 1, db.last) end -- 重新載入：從剛剛的地方找
+    db.last = nil
     here = run
     Track.Reset(map)
     Log.Begin(map, name, how)
     C_Timer.After(20, function() if here == run then look() end end)
 end
 
--- ===== 改版 1.60.2 以後沒開 Twinmap：沿路線推（Walk.lua） =====
+-- ===== 改版 1.60.2 以後沒開 Twinmap：插旗找（Find.lua）；遊戲不理旗子才沿路線推（Walk.lua） =====
 local last = {} -- 手冊的地圖現在開著哪一張：slug, floor, t
 function ns.MapOpen() return last.t ~= nil and GetTime() - last.t < 0.5 end
 local function slugNow() -- 我在哪一張圖（血色修道院一個副本分四張）
@@ -107,46 +116,69 @@ local function slugNow() -- 我在哪一張圖（血色修道院一個副本分�
     return last.slug and Ground.MapOf(last.slug) == here.map and last.slug or nil
 end
 
--- 「試改版後」：手冊自己還算得出來，拿來對答案（一秒一筆，留在存檔）
-local function mark(now)
-    local try = here.try
-    Ground.KeepOwn(now, here.map)
-    if now - try.t < 1 then return end
-    try.t = now
-    local x, y, z = Ground.Own()
-    local wx, wy, _, _, _, way = Walk.At()
-    if not x or not wx or #try.rows >= 3600 then return end
-    local off = math.sqrt((x - wx) ^ 2 + (y - wy) ^ 2)
-    try.off[#try.off + 1] = off
-    try.rows[#try.rows + 1] = ("%.0f,%.1f,%.1f,%.1f,%.1f,%.1f,%.0f,%.1f"):format(now - here.since, x, y, z or 0, wx, wy, way, speed() or -1)
+-- 「試」：現在就看改版後的樣子。插旗和手冊自己的定位搶同一個標記，不能同時跑：平常插旗，你站著不動的時候換手冊算一次，對答案
+local function check(now)
+    local try, v = here.try, speed()
+    local x, y, z = Find.At(now)
+    try.all, try.known = try.all + 1, try.known + ((x or try.hold) and 1 or 0)
+    if not try.hold then
+        if v ~= 0 or not x then try.still = now return end
+        if now - try.still < 1.5 or now - try.t < 12 then return end
+        try.hold, try.t = { x, y, z }, now
+        Find.Rest()
+        Ground.Aside(false)
+        Ground.Own(here.map)
+        return
+    end
+    local ox, oy, oz, spread = Ground.Own(here.map)
+    local ready = ox and spread < 3 and now - try.t > 1
+    if not ready and v == 0 and now - try.t < 6 then return end
+    if ready then
+        x, y, z = unpack(try.hold)
+        try.off[#try.off + 1] = math.sqrt((x - ox) ^ 2 + (y - oy) ^ 2)
+        try.rows[#try.rows + 1] = ("%.0f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f"):format(now - here.since, ox, oy, oz or 0, spread, x, y, z)
+    end
+    try.hold, try.still = nil, now
+    Ground.Aside(true)
 end
 finishTry = function()
     local try = here and here.try
     if not try then return end
     here.try = nil
+    Find.Rest()
+    Ground.Aside(false)
     table.sort(try.off)
     local n = #try.off
     db.tries = db.tries or {}
-    table.insert(db.tries, { map = here.map, at = time(), rows = table.concat(try.rows, ";"), moved = try.moved })
+    table.insert(db.tries, { map = here.map, at = time(), rows = table.concat(try.rows, ";"), known = try.known, all = try.all, pace = db.pace })
     while #db.tries > 4 do table.remove(db.tries, 1) end
-    if n > 5 then say(("試改版後：記了 %d 秒，沿路線推的跟手冊自己算的比，一半的時間差 %.0f 碼以內、九成差 %.0f 碼以內。"):format(n, try.off[math.ceil(n / 2)], try.off[math.ceil(n * 0.9)])) end
+    say(("試改版後：看得到你的時間 %d%%。%s"):format(try.known / math.max(1, try.all) * 100,
+        n > 0 and ("跟手冊自己算的比了 %d 次，一半的時候差 %.1f 碼以內、最多差 %.1f 碼。"):format(n, try.off[math.ceil(n / 2)], try.off[n]) or "你沒有站著不動超過兩秒，沒比到差幾碼。"))
 end
 
 local hinted
-guide = function(now) -- 一秒四次
-    if not pushing() then return end
+local function guide(now) -- 一秒四次
+    if not need() or not Ground.Book() then return end
+    if here.try then check(now) end
+    here.looked = here.looked or ns.MapOpen() or IsInGroup() and Team.Wanted(now, here.map)
+    local x, y, z = Track.App()
+    if x then
+        Find.Rest()
+    elseif here.looked and not (here.try and here.try.hold) then -- 有人看過地圖就一直找到出副本：停下來再找要好幾秒
+        Find.Run(now, here.map, here.spots, 0.2)
+        x, y, z = Find.At(now)
+    end
+    -- 沿路線推的也一直跟著：遊戲不理旗子的時候才有得用
     if here.door then
         local slug = slugNow()
         if slug and Walk.Enter(here.map, slug) or now - here.since > 15 then here.door = nil end
     end
-    if here.try then mark(now) end
-    local x, y, z = Track.App()
     if x then
         local slug = slugNow()
         if slug then here.door = nil; Walk.Follow(here.map, slug, last.slug == slug and last.floor or 1, x, y, z) end
         return
     end
-    if not hinted and not here.try and last.t and now - last.t < 1 and Track.App() == nil then
+    if pushing() and not hinted and not here.try and ns.MapOpen() then
         hinted = true
         say("這版遊戲不讓插件知道你在哪。地圖上的「你」是照手冊路線往前推的，只是大概；歪了就按地圖右下角那顆「小地圖」鈕，按住拖到亮起來的地板跟走道吻合。")
     end
@@ -159,8 +191,10 @@ local acc, from = 0, nil
 f:SetScript("OnUpdate", function(_, el)
     if not db or loading then return end
     if here then
-        Track.Step(GetTime(), el, speed())
-        if pushing() then Walk.Step(el, speed()) end
+        local now, v = GetTime(), speed()
+        Track.Step(now, el, v)
+        Find.Step(now, v)
+        if need() then Walk.Step(el, v) end
     end
     acc = acc + el
     if acc < 0.25 then return end
@@ -173,6 +207,7 @@ f:SetScript("OnUpdate", function(_, el)
     local why
     local asked, slug = Team.Wanted(now, here.map)
     if not asked then Ground.Rest()
+    elseif need() then why = Find.Dead() and 2 or 3
     elseif db.back == false then why = 6
     elseif InCombatLockdown() or UnitIsDeadOrGhost("player") then why = 4; Ground.Rest()
     elseif IsInRaid() then why = 7
@@ -193,6 +228,8 @@ end
 function on.PLAYER_LOGIN()
     -- 別的插件（Dungeon Maps Navigation）也用這個名字：它在就不搶
     if rawget(_G, "DungeonNavLocator") == nil then _G.DungeonNavLocator = Nav end
+    local build = (select(2, GetBuildInfo()))
+    if db.build ~= build then db.build, db.pace, db.world = build, nil, {} end -- 遊戲改版：旗子的事重新試
     Team.Login()
     Over.Straight()
     Over.Login()
@@ -216,9 +253,12 @@ end
 function on.PLAYER_LEAVING_WORLD()
     loading = true
     Over.Release()
+    Find.Rest() -- 載入畫面之前把旗子放回去
 end
 function on.PLAYER_LOGOUT()
     if here then finishTry() end
+    Find.Rest()
+    db.last = Find.Last()
     Over.Release()
     Log.Finish()
 end
@@ -261,20 +301,19 @@ SlashCmdList.FOREVERDUNGEONPOS = function(msg)
         if here.try then return finishTry() end
         if markerGone() then return say("這版遊戲已經是改版後的樣子了，不用試。") end
         local x, y, z = Ground.Own()
-        local px, py
-        if x and last.slug then px, py = Ground.ToPicture(here.map, last.slug, last.floor, x, y, z) end
-        if not px then return say("先打開手冊的副本地圖，等地圖上出現你，再打一次。") end
-        here.try = { t = -9, off = {}, rows = {}, moved = 0 }
-        Walk.Set(here.map, last.slug, last.floor, px, py, "試")
-        return say("試改版後：開。手冊的「你」現在改成沿路線往前推的（遊戲改版以後就是這樣）。照常走，歪了就把小地圖疊上來拖一下。再打一次 /副本定位 試 就關，會告訴你差幾碼。")
+        if x then table.insert(here.spots, 1, { x = x, y = y, z = z }) end
+        here.try = { t = GetTime(), still = GetTime(), off = {}, rows = {}, known = 0, all = 0 }
+        here.looked = true
+        Ground.Aside(true)
+        return say("試改版後：開。地圖上的「你」現在是插旗找到的（遊戲改版以後就是這樣）。照常打；你站著的時候我會跟手冊自己算的對一下。再打一次 /副本定位 試 就關，會告訴你差幾碼。")
     end
     say(("%s 版。隊友：%s"):format(ns.VERSION, Team.Status()))
     if here then
         local x, y, z, _, _, src = Track.Place(GetTime(), 0)
         say(("我：在%s，%s。"):format(here.name or "?", x and ("%s說在 %.0f, %.0f，高 %.0f"):format(src, x, y, z)
-            or markerGone() and "這版遊戲不讓插件知道位置（沿路線推的只是大概）" or "現在不知道（手冊的副本地圖開著才會算）"))
+            or pushing() and "這版遊戲不讓插件知道位置（沿路線推的只是大概）" or need() and "還在找" or "現在不知道（手冊的副本地圖開著才會算）"))
     end
-    say(("手冊的「你」：%s。Twinmap：%s。%s"):format(Nav.IsRunning() and (Track.App() and "用 Twinmap 說的" or "沿路線推的（大概）") or markerGone() and "沒有" or "手冊自己算",
+    say(("手冊的「你」：%s。Twinmap：%s。%s"):format(Nav.IsRunning() and (Track.App() and "用 Twinmap 說的" or pushing() and "沿路線推的（大概）" or "插旗找到的") or need() and "還在找" or "手冊自己算",
         app(), db.ping and "小地圖標點：遊戲說 " .. db.ping .. "。" or ""))
     say("指令：|cffffd100/副本定位 小地圖|r（疊上去／放回去）、隊友（開／關）、背後（開／關）、試（先看改版後的樣子）、開、關、自動。")
 end

@@ -17,7 +17,7 @@ local AHEAD = 2.5           -- 照他最後說的方向最多往前推幾秒
 local BURST, RATE = 5, 0.8  -- 遊戲讓一個插件連發 10 則，之後一秒 1 則；留一點餘裕
 local OLD, GONE = 12, 60    -- 幾秒沒消息就變淡、就拿掉
 local DOT = "WhiteCircle-RaidBlips" -- 遊戲自己的地圖畫隊友用的圓點
-local WHY = { "沒有裝無限副本手冊", "這版遊戲不讓插件知道位置，要另外開 Twinmap", "手冊還沒算出來", "正在打怪", "手冊的定位開不起來（開著世界地圖？）", "他把背後定位關掉了",
+local WHY = { "沒有裝無限副本手冊", "這版遊戲不讓插件知道位置，要另外開 Twinmap", "還沒算出來", "正在打怪", "手冊的定位開不起來（開著世界地圖？）", "他把背後定位關掉了",
     "團隊裡要自己開著地圖才會算" }
 
 local secret = issecretvalue or function() return false end

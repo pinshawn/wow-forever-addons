@@ -85,6 +85,18 @@ function Ground.Height(map, x, y, level, x0, y0, z0, miss)
     return best or list[min((level or 0) + 1, #list)], 0
 end
 
+-- 從高度 z 的地方走一小步到（x, y），腳下多高：上得去 3 碼內、跳得下去 15 碼內，挑最高的；走不過去＝nil。沒說 z＝全部每一層
+function Ground.Next(map, x, y, z)
+    local n = floors(map, x, y) or 0
+    if not z then return unpack(levels, 1, n) end
+    local best
+    for k = 1, n do
+        local h = levels[k]
+        if h <= z + 3 and h >= z - 15 and (not best or h > best) then best = h end
+    end
+    return best
+end
+
 -- ===== 地圖 =====
 -- 這張圖是不是這個副本的（血色修道院一個副本分四張圖）
 local owns = {}
@@ -217,22 +229,26 @@ function Ground.Truth()
     if x and y and (ns.Number(age) or 9) < 0.3 then return x, y, ns.Number(z) or 0, ns.Number(spread) or 99 end
 end
 
--- 手冊自己算的，不管現在圖上的「你」是誰給的（「試改版後」拿來對答案）：北, 西, 高
-function Ground.Own()
+-- 插旗的時候請手冊的定位讓開（兩個搶同一個標記）；false＝還給它
+local start
+function Ground.Aside(aside)
     local L = locator()
-    local ok, d = pcall(L and L.Diag or error)
-    if ok and type(d) == "table" and d.running and d.sure then return ns.Number(d.x), ns.Number(d.y), ns.Number(d.z) end
+    if not L then return end
+    if aside and not start then
+        start, L.Start = L.Start, function() return false end
+        pcall(L.Stop)
+    elseif not aside and start then
+        L.Start, start = start, nil
+    end
 end
 
--- 「試改版後」的時候圖上的「你」是我們給的，手冊就不會去開自己的定位：請它照跑
-local keptAt = -9
-function Ground.KeepOwn(now, map)
-    local L, df = locator()
-    if not L or now - keptAt < 3 then return end
-    keptAt = now
-    local ok, d = pcall(L.Diag)
-    local MP = df.MapPlayer
-    if ok and type(d) == "table" and not d.running and type(MP) == "table" and MP.ActiveView and MP.ActiveView() then pcall(L.Start, map) end
+-- 手冊自己算的，不管現在圖上的「你」是誰給的（「試」的時候對答案）：北, 西, 高, 可能差幾碼。給了 map 而它沒在跑，就叫它跑
+function Ground.Own(map)
+    local L = locator()
+    local ok, d = pcall(L and L.Diag or error)
+    if not ok or type(d) ~= "table" then return end
+    if d.running and d.sure then return ns.Number(d.x), ns.Number(d.y), ns.Number(d.z), ns.Number(d.spread) or 99 end
+    if map and not d.running then pcall(L.Start, map) end
 end
 
 -- 它只有自己的地圖開著才跑。隊友在看地圖、我的沒開 → 請它在背後跑一下（跑的時候任務那個菱形標記會先收起來，停了就還）。

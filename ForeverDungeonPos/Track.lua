@@ -1,6 +1,7 @@
 -- 我在哪。遊戲在副本裡不告訴插件，只能跟別人借：
 --   1 手冊自己的定位（遊戲 1.60.1 還能用；1.60.2 起遊戲把它靠的東西收回去）
---   2 Twinmap：另外裝的程式，在遊戲外面看螢幕上的小地圖，認出你在哪，再傳回遊戲（人在隊伍裡它才傳，大約晚一兩秒）
+--   2 插旗：在附近插路標，看遊戲說不說「到了」（Flag.lua、Find.lua；1.60.2 以後手冊的不能用了才用）
+--   3 Twinmap：另外裝的程式，在遊戲外面看螢幕上的小地圖，認出你在哪，再傳回遊戲（人在隊伍裡它才傳，大約晚一兩秒）
 -- 試過、行不通：小地圖的標點。遊戲在副本裡一律說標點在 0, 0，自己點的也一樣（Forever Dungeon Routes 0.5.5 實測）。
 local _, ns = ...
 local Track = {}
@@ -77,9 +78,11 @@ function Track.Place(now, v)
         if v == 0 or gone < 0.7 then return x, y, z, 0, 0, "手冊" end
         return x, y, z, (x - ox) / gone * v, (y - oy) / gone * v, "手冊" -- 方向看剛剛走的，快慢問遊戲
     end
-    local dx, dy
+    local dx, dy, pace
     x, y, z, dx, dy = Track.App()
     if x then return x, y, z, dx * v, dy * v, "Twinmap", 0.5 end
+    x, y, z, dx, dy, pace = ns.Find.At(now)
+    if x then return x, y, z, dx * pace, dy * pace, "插旗" end
 end
 
 Track.Reset()
