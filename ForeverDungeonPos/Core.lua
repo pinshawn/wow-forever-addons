@@ -31,6 +31,7 @@ ns.Nav = Nav
 local function pushing() -- 要不要沿路線推
     return here and db.mode ~= "off" and (here.try or markerGone()) and true or false
 end
+ns.Pushing = pushing
 function Nav.IsRunning()
     if not here or db.mode == "off" then return false end
     if (db.mode == "on" or pushing()) and Track.App() then return true end

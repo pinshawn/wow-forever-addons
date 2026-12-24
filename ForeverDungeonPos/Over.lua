@@ -1,7 +1,7 @@
 -- 把遊戲自己的小地圖疊到手冊的地圖上：一樣的比例、一樣北朝上。小地圖中間的箭頭是遊戲畫的，永遠是你真的在的地方。
 -- 小地圖沒有地形的地方是黑的，遊戲不准插件拿掉。所以在它上面用「加亮」的方式，把手冊的底圖同樣濃淡再畫一次：
 --   黑的＋底圖＝原本的底圖（看起來就是透明的），地形＋底圖＝你附近的地板亮起來。邊緣慢慢淡掉，不會有一圈框。
--- 知道你在哪（手冊自己算的、Twinmap）→ 直接疊在那裡；不知道、或沿路線推歪了 → 按住拖到地形吻合，放開就從那裡繼續推。
+-- 知道你在哪（手冊自己算的、Twinmap）→ 直接疊在那裡；一時不知道 → 先放回右上角，知道了再疊；沿路線推的（改版後）→ 按住拖到地形吻合，放開就從那裡繼續推。
 -- 遊戲只有一個小地圖（插件不能再做一個），所以是借右上角那個來用：收起來、關地圖、出副本、登出都會原樣放回去。打怪中不借，還隨時可以還。
 local _, ns = ...
 local Over = {}
@@ -137,10 +137,8 @@ local function size()
     return true
 end
 
--- 圖上的「你」現在是遊戲或 Twinmap 說的（準的，不用拖）嗎
-local function sure()
-    return not (ns.Nav.IsRunning() and ns.Track.App() == nil)
-end
+-- 圖上的「你」現在是照路線推的（改版後才會）：不準、可以拖。不是的話就是遊戲或 Twinmap 說的
+local function rough() return ns.Pushing() and ns.Track.App() == nil end
 
 -- 補底圖：手冊的底圖有幾塊就蓋幾塊，跟著它一起動
 local function patch()
@@ -214,6 +212,8 @@ function Over.Draw(view)
     if seat and seat.view ~= view and seat.view.canvas:IsVisible() and GetTime() - seen < 0.3 then return end -- 已經疊在另一張開著的地圖
     local map = ns.Here()
     if not map or ns.Ground.MapOf(slug) ~= map or not ns.Ground.ToWorld(map, slug, floor, 0.5, 0.5) then return end -- 這張圖沒對過座標：不疊（借走的 0.4 秒後放回去）
+    local px, py = ns.Number(view.__mpPx), ns.Number(view.__mpPy)
+    if not (px and py) and not rough() then return end -- 現在不知道你在哪：不疊，免得箭頭放在錯的地方
     if not base then build() end
     if not lent or not seat or seat.view ~= view then
         if InCombatLockdown() or lent and stuck() then return end
@@ -226,9 +226,7 @@ function Over.Draw(view)
     seen = GetTime()
     if seat.slug ~= slug or seat.floor ~= floor then seat.slug, seat.floor, seat.px, pull = slug, floor, nil, nil end
     seat.map = map
-    if not pull then
-        seat.px, seat.py = ns.Number(view.__mpPx) or seat.px or 0.5, ns.Number(view.__mpPy) or seat.py or 0.5
-    end
+    if not pull then seat.px, seat.py = px or seat.px or 0.5, py or seat.py or 0.5 end
     if not size() then return end
     -- 上下順序：手冊的底圖 → 小地圖 → 補的底圖 → 路線、首領。底圖往下讓一層，小地圖就放得進去
     if not seat.level then
@@ -241,7 +239,7 @@ function Over.Draw(view)
         glass:SetFrameLevel(level + 1) -- 跟路線同一層，但畫在最底（BACKGROUND）：路線一樣在上面
         grip:SetFrameLevel(level + 30)
     end
-    grip:EnableMouse(not sure())
+    grip:EnableMouse(rough())
     if view.__mpMark then view.__mpMark:SetAlpha(0) end -- 小地圖自己有箭頭（還會轉），手冊的圓點先收起來
     if not pull then bright(ALPHA) end
     patch()
@@ -255,7 +253,7 @@ function Over.Ring(view)
     local f, canvas = rings[view], view.canvas
     local x, _, _, _, _, _, from = ns.Walk.At()
     local px, py = ns.Number(view.__mpPx), ns.Number(view.__mpPy)
-    local show = x and not sure() and canvas and px and py and canvas:IsVisible()
+    local show = x and rough() and canvas and px and py and canvas:IsVisible()
     if not show then if f then f:Hide() end return end
     if not f then
         f = CreateFrame("Frame", nil, canvas)
@@ -284,9 +282,10 @@ function Over.Toggle(want)
     if not on then giveBack() return end
     if not ns.Here() or not ns.MapOpen() then return ns.Say("好，在副本裡打開手冊的地圖就會疊上去。") end
     if InCombatLockdown() then return ns.Say("好，打完這場就疊上去。") end
+    if not rough() and not ns.Track.Place(GetTime(), 0) then return ns.Say("好，手冊一找到你在哪就疊上去。") end
     if not said then
         said = true
-        ns.Say("小地圖疊到手冊的地圖上了：箭頭是你，亮起來的是你附近的地板。" .. (sure() and "" or "亮的地方跟走道對不起來，就按住拖到吻合。") .. "再按一次放回右上角。")
+        ns.Say("小地圖疊到手冊的地圖上了：箭頭是你，亮起來的是你附近的地板。" .. (rough() and "亮的地方跟走道對不起來，就按住拖到吻合。" or "") .. "再按一次放回右上角。")
     end
 end
 function Over.On() return on end
@@ -321,7 +320,7 @@ function Over.Button(view)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:AddLine("小地圖疊上來", 1, 0.82, 0)
             GameTooltip:AddLine("把遊戲的小地圖疊到這張地圖上：箭頭是你，亮起來的是你附近的地板。", 1, 1, 1, true)
-            GameTooltip:AddLine(sure() and "再按一次放回右上角。" or "亮的地方跟走道對不起來：按住拖到吻合。再按一次放回右上角。", 0.8, 0.8, 0.8, true)
+            GameTooltip:AddLine((rough() and "亮的地方跟走道對不起來：按住拖到吻合。" or "") .. "再按一次放回右上角。", 0.8, 0.8, 0.8, true)
             GameTooltip:Show()
         end)
         b:SetScript("OnLeave", function() GameTooltip:Hide() end)
