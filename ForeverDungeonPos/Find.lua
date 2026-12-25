@@ -10,7 +10,7 @@ local REACH, FAR = 9.9, 120         -- 離旗子幾碼內會說到了（問的�
 local WALK, STAND = 0.05, 0.25      -- 走著、站著：幾秒問一次
 local FUZZ, TURN, PACE = 0.5, 40, 5 -- 旗子本身可能差幾碼；走路的人多會轉彎；剛起步可能一秒走幾碼
 local CELL, WIDE, TALL, LEVEL = 4, 15, 26, 7 -- 找人的時候地板幾碼切一格、旗子怎麼排（看 search）
-local GIVEUP, NEVER = 120, 30       -- 進來以後幾秒都沒聽到就算了；這個副本從來沒聽到過的
+local GIVEUP, NEVER = 120, 60       -- 進來以後幾秒都沒聽到就算了；這個副本從來沒聽到過的
 
 local sqrt, min, max, floor = math.sqrt, math.min, math.max, math.floor
 local run   -- 正在找的這一趟
@@ -100,7 +100,7 @@ local function search(map, spots)
 end
 
 local function hunt(spots)
-    run.north, run.west, run.check, run.c, run.try = nil, nil, nil, nil, search(run.map, spots)
+    run.north, run.west, run.stood, run.check, run.c, run.try = nil, nil, nil, nil, nil, search(run.map, spots)
 end
 
 -- ===== 遊戲多快會回答（找到你以後試一次就記住，遊戲改版再試） =====

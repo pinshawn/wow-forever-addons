@@ -395,7 +395,7 @@
       "autoInstall": true
     },
     {
-      "name": "副本定位（無限副本手冊的副本地圖上看得到隊友）",
+      "name": "副本定位（無限副本手冊的副本地圖上看得到隊友；遊戲 1.60.2 之後照樣看得到自己）",
       "type": "github-branch",
       "repo": "pinshawn/wow-forever-addons",
       "branch": "main",
